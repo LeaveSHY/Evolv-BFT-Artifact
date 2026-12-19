@@ -38,6 +38,16 @@ go test ./... -short -count=1
 
 The demo uses fixed membership. The test suite also exercises membership handover and adaptive policy checks.
 
+## Bounded model checking
+
+The [TLA+ models](tla/) reproduce the eight rows of the bounded model-checking table in the supplementary material. With Java and [TLA+ Tools v1.7.4](https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar), run
+
+```sh
+python3 tla/check.py --jar /path/to/tla2tools.jar
+```
+
+The [reference run](tla/results.csv) covers 13 positive checks, 19 negative controls and 4 reachability witnesses.
+
 ## Repository structure
 
 | Path | Contents |
@@ -48,3 +58,4 @@ The demo uses fixed membership. The test suite also exercises membership handove
 | [`src/evolvbft/consensus/reconfig/`](src/evolvbft/consensus/reconfig/) | DMR handover, configuration activation and recovery |
 | [`src/evolvbft/adaptive/`](src/evolvbft/adaptive/) | SEA observations, policy decisions, safety checks and feedback |
 | [`deploy/`](deploy/) | Local cluster runner and configuration generator |
+| [`tla/`](tla/) | Bounded protocol models, configurations, runner and checked results |

@@ -1,0 +1,4 @@
+models/*.tla -text whitespace=cr-at-eol
+configs/*.cfg -text whitespace=cr-at-eol
+*.csv text eol=lf
+*.py text eol=lf
