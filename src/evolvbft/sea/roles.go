@@ -2,10 +2,7 @@ package sea
 
 import "math"
 
-// Roles group per-agent policy decisions by responsibility.
-
-// RoleName identifies one of the four per-agent MOISE+ organizational roles.
-// These define RESPONSIBILITIES (what each sub-policy does).
+// RoleName identifies a responsibility in the per-agent policy.
 type RoleName string
 
 const (
@@ -20,26 +17,9 @@ func AllRoles() []RoleName {
 	return []RoleName{RoleSentinel, RoleCommander, RoleTuner, RoleGuardian}
 }
 
-// --- Cross-Language Role Mapping ---
-//
-// Two role systems coexist:
-//   1. MOISE+ organizational roles (this file): sentinel/commander/tuner/guardian
-//      → Define agent RESPONSIBILITIES and produce rrg/grg penalties/bonuses
-//   2. MARL reward heads (reward.go): lane_tuner/recovery_tuner/membership_tuner/safety_guardian
-//      → Define reward CREDIT ASSIGNMENT for multi-objective training
-//
-// Semantic mapping (MOISE+ role → primary reward head it influences):
-//   sentinel   → recovery_tuner   (detection quality reduces recovery penalties)
-//   commander  → membership_tuner (membership decisions drive join/leave rewards)
-//   tuner      → lane_tuner       (parameter optimization drives throughput/latency)
-//   guardian   → safety_guardian   (safety enforcement drives safety rewards)
-//
-// Python (marl/networks/role_critic.py) uses reward head names because it trains
-// on reward signals. The rrg/grg from MOISE+ roles feed into OrganizationalReward
-// which modifies the TOTAL scalar reward (additive to per-head decomposition).
-
-// RoleToRewardHead maps each MOISE+ organizational role to its primary MARL reward head.
-// This is the canonical cross-language mapping used by both Go and Python.
+// RoleToRewardHead maps each organizational role to the component of
+// the training reward it influences. OrganizationalReward combines the
+// role penalties and goal bonuses into a scalar reward.
 var RoleToRewardHead = map[RoleName]string{
 	RoleSentinel:  "recovery_tuner",
 	RoleCommander: "membership_tuner",
@@ -56,7 +36,7 @@ const (
 	MissionSafety      MissionName = "safety"      // {g_safe}
 )
 
-// GoalName identifies one of the five organizational goals (Eq. missions).
+// GoalName identifies one of the five organizational goals.
 type GoalName string
 
 const (
@@ -83,8 +63,8 @@ func GoalMission(g GoalName) MissionName {
 
 // RoleConfig holds hyperparameters for the role decomposition.
 type RoleConfig struct {
-	// FaultThresholdHigh (θ_high): fault probability above which Sentinel
-	// should trigger a rotate action.
+	// FaultThresholdHigh sets the probability above which retaining a node
+	// incurs a missed-detection penalty.
 	FaultThresholdHigh float64
 
 	// DetectionDeadline (κ_det): max epochs to detect a Byzantine agent.
@@ -141,8 +121,6 @@ func DefaultRoleConfig() RoleConfig {
 	}
 }
 
-// --- Role Reward Guide (rrg, Eq. rrg) ---
-
 // AgentRoleContext captures per-agent, per-epoch state needed by rrg/grg.
 type AgentRoleContext struct {
 	// Trust estimation outputs
@@ -170,8 +148,8 @@ type AgentRoleContext struct {
 	SafetyMargin float64
 }
 
-// RoleRewardGuide computes rrg penalties per role (Eq. rrg).
-// Returns map[RoleName]float64 with non-positive values (penalties).
+// RoleRewardGuide assigns penalties for missed detections, false evictions
+// and excessive parameter changes. Each penalty is non-positive.
 func RoleRewardGuide(ctx AgentRoleContext, cfg RoleConfig) map[RoleName]float64 {
 	rrg := make(map[RoleName]float64)
 
@@ -205,8 +183,8 @@ func RoleRewardGuide(ctx AgentRoleContext, cfg RoleConfig) map[RoleName]float64 
 	return rrg
 }
 
-// GoalRewardGuide computes grg bonuses per goal (Eq. grg).
-// Returns map[GoalName]float64 with non-negative values (bonuses).
+// GoalRewardGuide assigns bonuses for prompt detection, prompt eviction
+// and consecutive epochs with stable membership.
 func GoalRewardGuide(ctx AgentRoleContext, cfg RoleConfig) map[GoalName]float64 {
 	grg := make(map[GoalName]float64)
 
@@ -242,8 +220,8 @@ func GoalRewardGuide(ctx AgentRoleContext, cfg RoleConfig) map[GoalName]float64 
 	return grg
 }
 
-// OrganizationalReward computes r_t^org = r_base + λ₅·Σ w_g·grg - λ₆·Σ rrg
-// (Eq. reward-org).
+// OrganizationalReward adds weighted goal bonuses and signed role penalties
+// to the base reward. The returned breakdown includes both weighted sums.
 func OrganizationalReward(baseReward float64, ctx AgentRoleContext, cfg RoleConfig) (float64, map[string]float64) {
 	rrg := RoleRewardGuide(ctx, cfg)
 	grg := GoalRewardGuide(ctx, cfg)
@@ -282,9 +260,7 @@ func OrganizationalReward(baseReward float64, ctx AgentRoleContext, cfg RoleConf
 	return total, details
 }
 
-// ConstraintHardness returns the constraint hardness ch for the Guardian role.
-// When ch = 1.0, the role action guide is equivalent to the hard safety filter
-// (Proposition rag-safety).
+// ConstraintHardness returns one for the Guardian and zero for other roles.
 func ConstraintHardness(role RoleName) float64 {
 	if role == RoleGuardian {
 		return 1.0
@@ -292,9 +268,8 @@ func ConstraintHardness(role RoleName) float64 {
 	return 0.0
 }
 
-// RoleActionGuide applies a soft role-specific action filter.
-// For Guardian (ch=1.0), it delegates to SafetyFilter.MaskUnsafeAction.
-// For other roles, it returns the action unchanged (soft guidance via rrg).
+// RoleActionGuide applies the configured safety filter for the Guardian.
+// Other roles and calls without a filter leave the action unchanged.
 func RoleActionGuide(role RoleName, obs Observation, action Action, sf *SafetyFilter) (Action, bool) {
 	if role == RoleGuardian && sf != nil {
 		masked, _, anyMasked := sf.MaskUnsafeAction(obs, action)
@@ -303,12 +278,9 @@ func RoleActionGuide(role RoleName, obs Observation, action Action, sf *SafetyFi
 	return action, false
 }
 
-// GradientVarianceReduction estimates the variance reduction factor from
-// Proposition gradient-variance: Var[ĝ_org] / Var[ĝ_base].
-// Returns a value in (0, 1] when role rewards positively correlate with
-// the base gradient (covTerm > 0).
-//
-//	ratio = 1 - 2·λ₅·cov / (λ₅²·σ²_role + ε)  (clamped to [epsilon, 1])
+// GradientVarianceReduction estimates the variance ratio from the covariance
+// and role variance. It returns one for a nonpositive weight or variance.
+// The estimate has a lower bound of 1e-6 and can exceed one for negative covariance.
 func GradientVarianceReduction(lambda5, covTerm, sigmaRoleSq float64) float64 {
 	if sigmaRoleSq <= 0 || lambda5 <= 0 {
 		return 1.0

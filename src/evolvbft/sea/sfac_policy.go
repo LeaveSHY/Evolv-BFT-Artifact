@@ -66,7 +66,7 @@ type SFACAgentAction struct {
 // NewSFACPolicy creates a policy that delegates to the Python SFAC server.
 func NewSFACPolicy(url string, timeoutMs int) *SFACPolicy {
 	if timeoutMs <= 0 {
-		timeoutMs = 2000 // SFAC inference is fast (<2ms) but allow network overhead
+		timeoutMs = 2000 // Default request timeout, including network latency.
 	}
 	timeout := time.Duration(timeoutMs) * time.Millisecond
 	return &SFACPolicy{

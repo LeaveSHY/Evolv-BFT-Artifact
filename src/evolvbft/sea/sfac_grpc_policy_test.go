@@ -7,8 +7,6 @@ import (
 )
 
 func TestSFACGRPCPolicyName(t *testing.T) {
-	// Unit test: verify policy name without needing a live server
-	// Full integration test requires running sfac_grpc_server.py
 	p := &SFACGRPCPolicy{addr: "127.0.0.1:50051"}
 	if got := p.Name(); got != "sfac-grpc" {
 		t.Errorf("Name() = %q, want %q", got, "sfac-grpc")

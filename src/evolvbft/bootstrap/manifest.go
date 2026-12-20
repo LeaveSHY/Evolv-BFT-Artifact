@@ -167,11 +167,8 @@ func (m *GenesisManifest) validatePeerBootstrap() error {
 	return nil
 }
 
-// The current deployment fault certificate carries identity-count budgets,
-// not weighted Byzantine-power budgets. Certified deployments therefore use
-// unit power so the runtime QC threshold and the theorem's identity quorum are
-// the same object. Weighted ValidatorSet support remains experiment-only until
-// a signed power-aware fault certificate and corresponding proof are added.
+// Certified deployments count validator identities in the fault budget.
+// Each active validator must therefore have one unit of voting power.
 func validateCertifiedUnitVotingPower(nodes []ManifestNode) error {
 	for _, node := range nodes {
 		if node.IsActive && node.Power != 1 {

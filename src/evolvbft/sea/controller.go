@@ -18,10 +18,10 @@ type Actuator interface {
 	Apply(action Action) error
 }
 
-// RoleContextProvider supplies per-epoch MOISE+ organizational context for the
-// OrganizationalReward computation (Eq. reward-org). Training harnesses implement
-// this to supply ground-truth data (ByzantineSet, detection/eviction timing).
-// Production runtimes leave it nil (org reward is disabled).
+// RoleContextProvider supplies training data for OrganizationalReward.
+// It identifies Byzantine agents and records detection and eviction times.
+// When no provider is configured, the controller skips these role penalties
+// and goal bonuses.
 type RoleContextProvider interface {
 	RoleContext(obs Observation, action Action) AgentRoleContext
 }
@@ -125,9 +125,9 @@ func (c *Controller) LyapunovStats() *LyapunovStats {
 	return &stats
 }
 
-// SetValueBaseline attaches an advantage estimator (Actor-Critic variance reduction).
-// When set, feedback reward is transformed to advantage = reward - V̂(s) before
-// sending to Python SFAC, reducing policy gradient variance.
+// SetValueBaseline attaches the value estimator used for policy feedback.
+// The estimator subtracts the predicted state value from the reward to
+// compute the advantage.
 func (c *Controller) SetValueBaseline(vb *ValueBaseline) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -227,7 +227,7 @@ func (c *Controller) SetTraceWriter(writer TraceWriter) {
 }
 
 // SetRoleContextProvider installs the MOISE+ organizational reward path.
-// When set, each Tick augments the base reward with OrganizationalReward (Eq. reward-org).
+// The controller uses this context when computing feedback for an applied action.
 func (c *Controller) SetRoleContextProvider(provider RoleContextProvider, cfg RoleConfig) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -368,8 +368,8 @@ func (c *Controller) Tick() error {
 	if legacyFeedback && rewardModel != nil {
 		rewardSignal = rewardModel.Compute(observation, maskedAction)
 	}
-	// Augment with MOISE+ organizational reward (Eq. reward-org) when training
-	// harness supplies a RoleContextProvider with ground-truth data.
+	// Use the training labels and event times to compute role penalties
+	// and goal bonuses for this action.
 	if legacyFeedback && roleProvider != nil {
 		roleCtx := roleProvider.RoleContext(observation, maskedAction)
 		orgTotal, orgDetails := OrganizationalReward(rewardSignal.Total, roleCtx, roleCfg)

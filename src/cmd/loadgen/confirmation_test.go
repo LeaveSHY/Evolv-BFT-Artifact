@@ -132,7 +132,7 @@ func TestCompletionCollectionAndIndependentProofReplay(t *testing.T) {
 	if !bytes.Contains(data, []byte(`"confirmation"`)) || !bytes.Contains(data, []byte(`"http-received"`)) {
 		t.Fatal("original receipt and proof events were not retained")
 	}
-	// Optional fixtures are local test vectors, never experiment measurements.
+	// Export the local test vectors for replay when a directory is supplied.
 	if export := os.Getenv("EVOLVBFT_TEST_CLIENT_EXPORT"); export != "" {
 		if err := os.MkdirAll(export, 0700); err != nil {
 			t.Fatal(err)

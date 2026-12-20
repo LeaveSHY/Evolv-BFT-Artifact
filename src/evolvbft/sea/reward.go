@@ -133,11 +133,8 @@ func (m WeightedRewardModel) Compute(observation Observation, action Action) Rew
 	}
 	roleRewards["safety_guardian"] = -safetyPenalty
 
-	// --- Organizational rrg penalties (Eq. reward-org, roles.go RoleToRewardHead) ---
-	// These lightweight rrg-style penalties use observation data available at
-	// Compute() time, aligning MOISE+ role responsibilities with reward heads.
-	// Sentinel → recovery_tuner: missed-detection penalty when adversary score is
-	// high but no eviction/leave was triggered.
+	// These role penalties use runtime observations. A high adversary score
+	// without a leave request reduces the recovery reward.
 	if observation.AdversaryScore >= 0.7 && !action.SubmitLeave {
 		roleRewards["recovery_tuner"] -= 0.3 // RoleSentinel rrg proxy
 	}

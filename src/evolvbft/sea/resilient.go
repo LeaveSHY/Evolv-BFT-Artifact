@@ -11,7 +11,7 @@ import (
 // ResilientClient wraps an http.Client with retry (exponential backoff)
 // and circuit-breaker logic for the Go↔Python bridge.
 //
-// Retry policy: up to MaxRetries attempts with exponential backoff.
+// Each request allows up to MaxRetries retries with exponential backoff.
 // Circuit breaker: after ConsecutiveFailures errors, open circuit for
 // OpenDuration; then allow one probe request (half-open).
 type ResilientClient struct {
@@ -42,9 +42,8 @@ const (
 	circuitHalfOpen
 )
 
-// DefaultResilientClient returns a client tuned for the SFAC/FACMAC bridge:
-// 2 retries, 50ms base backoff, circuit opens after 5 consecutive failures
-// for 10 seconds.
+// DefaultResilientClient allows two retries with a 50 ms base backoff.
+// Five consecutive failures open the circuit for ten seconds.
 func DefaultResilientClient(timeout time.Duration) *ResilientClient {
 	transport := &http.Transport{
 		MaxIdleConns:        4,

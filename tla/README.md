@@ -16,7 +16,12 @@ Run these commands from the repository root. Replace the example path with the d
 python3 tla/check.py --jar /path/to/tla2tools.jar --case control_positive --case control_omit_barrier
 ```
 
-Both cases use [the same control model](models/GeneratedControl.tla). With the [original rules](configs/control_positive.cfg), the model checker explores **26,170 distinct states** without an error. [Disabling the report barrier](configs/control_omit_barrier.cfg) produces a counterexample to `PreparedCoverage`. The expected summary is `2/2 cases matched their expected outcomes.`
+In the [control model](models/GeneratedControl.tla), once an honest validator [reports for a higher round](models/GeneratedControl.tla#L40), the [report barrier](models/GeneratedControl.tla#L14) prevents it from voting in earlier rounds.
+
+- With the [barrier enabled](configs/control_positive.cfg), the model checker explores **26,170 distinct states** without an error.
+- With the [barrier disabled](configs/control_omit_barrier.cfg), a higher-round prepared certificate can conflict with a value committed in a lower round. The checker reports a violation of [`PreparedCoverage`](models/GeneratedControl.tla#L66).
+
+The runner expects both outcomes and prints `2/2 cases matched their expected outcomes.`
 
 **📋 Run all cases**
 

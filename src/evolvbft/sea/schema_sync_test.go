@@ -7,10 +7,7 @@ import (
 	"testing"
 )
 
-// TestSchemaFieldAlignment verifies that the JSON field names in Go structs
-// match the expected Python field names. This catches drift between
-// Go types.go and Python schemas.py.
-
+// jsonFieldNames returns the sorted wire names of fields with explicit JSON tags.
 func jsonFieldNames(v interface{}) []string {
 	t := reflect.TypeOf(v)
 	if t.Kind() == reflect.Ptr {
@@ -39,8 +36,7 @@ func jsonFieldNames(v interface{}) []string {
 	return fields
 }
 
-// expectedPythonObservationFields lists the fields from Python schemas.py Observation.
-// Keep this in sync when adding fields to either side.
+// These field lists describe the JSON interface to the Python policy service.
 var expectedPythonObservationFields = []string{
 	"adversary_score",
 	"agents",

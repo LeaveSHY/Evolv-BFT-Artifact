@@ -2,7 +2,7 @@
 
 [↩ Prototype](../../../../README.md#run-the-prototype) · [MPA](../mpa/) · [SEA](../../sea/)
 
-DMR coordinates the handover from one validator set to the next across all MPA pipelines.
+DMR embeds seamless handover into ongoing pipelines to sustain consensus without stalls during membership changes.
 
 ### 🧭 Transition path
 
@@ -12,4 +12,4 @@ DMR coordinates the handover from one validator set to the next across all MPA p
 
 ### 🧪 Checked behavior
 
-The recovery tests check that [each pipeline installs the same successor](coordinator_test.go#L835) and that [replaying an installation cannot release voting early](coordinator_test.go#L795).
+After a restart, [all pipelines must agree on the successor configuration](coordinator_test.go#L835). A validator that [replays an installation](coordinator_test.go#L795) must still wait for recovery to finish before it can vote.

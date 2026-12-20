@@ -14,16 +14,9 @@ type TrustReport struct {
 	FaultProbs map[uint64]float64 `json:"fault_probs"` // nodeID → P(Byzantine)
 }
 
-// Aggregator fuses TrustReports from multiple instances into a global view.
-// An instance can query the aggregate when a node moves between instances.
-//
-// Fusion rule for a node with reports from several instances.
-//
-//	f_global(node) = max(f_local(node), max over all instances { f_instance(node) })
-//
-// The max-policy is conservative: any instance flagging a node as suspicious
-// immediately propagates to all other instances. This prevents attack migration
-// (a node cannot escape its reputation by moving to a naive instance).
+// Aggregator retains the latest trust report from each instance.
+// For each node it returns the highest fault probability among reports
+// that mention that node, so a new instance can consult earlier observations.
 type Aggregator struct {
 	mu sync.RWMutex
 	// reports[instanceID][nodeID] = latest fault probability from that instance
@@ -62,7 +55,7 @@ func (a *Aggregator) Ingest(report TrustReport) bool {
 }
 
 // GlobalFaultProb returns the maximum fault probability observed for a node
-// across all instances (Eq. trust-fusion: max-policy).
+// across the latest reports from all instances.
 // The second return value indicates whether any instance has reported on this node.
 func (a *Aggregator) GlobalFaultProb(nodeID uint64) (float64, bool) {
 	a.mu.RLock()
