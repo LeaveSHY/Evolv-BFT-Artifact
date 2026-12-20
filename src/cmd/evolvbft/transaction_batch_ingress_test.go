@@ -8,18 +8,18 @@ import (
 	"testing"
 	"time"
 
-	"evolvbft/evolvbft/consensus/hotstuff"
+	"evolvbft/evolvbft/consensus/mpa"
 	"evolvbft/evolvbft/membership"
 	"evolvbft/evolvbft/types"
 )
 
 func TestTransactionBatchIngressRetainsCapabilityAndSizeGuards(t *testing.T) {
-	engine := buildAdaptiveEngineForTest(t)
-	orderer := hotstuff.NewGlobalOrderer(1, 50*time.Millisecond)
+	engine := buildSEAEngineForTest(t)
+	orderer := mpa.NewGlobalOrderer(1, 50*time.Millisecond)
 	t.Cleanup(orderer.Stop)
 	mux := buildAdminMux(0, &types.Keypair{PublicKey: engine.GetCurrentValidatorSet().Validators[0].PublicKey}, engine,
-		membership.NewMembershipManager(engine.GetCurrentValidatorSet().Validators), []*hotstuff.Engine{engine}, orderer,
-		hotstuff.NewGlobalConfirmedMetrics(50*time.Millisecond), nil, nil, nil, &evolvbftAdaptiveRuntime{}, nil, false)
+		membership.NewMembershipManager(engine.GetCurrentValidatorSet().Validators), []*mpa.Engine{engine}, orderer,
+		mpa.NewGlobalConfirmedMetrics(50*time.Millisecond), nil, nil, nil, &seaRuntime{}, nil, false)
 	for _, kind := range []string{"valid", "empty", "trailing", "remote", "too-many", "too-large"} {
 		t.Run(kind, func(t *testing.T) {
 			body, _ := json.Marshal([][]byte{[]byte("first-original-payload"), []byte("second-original-payload")})

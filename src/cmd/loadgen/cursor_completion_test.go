@@ -12,24 +12,24 @@ import (
 	"testing"
 	"time"
 
-	"evolvbft/evolvbft/consensus/hotstuff"
+	"evolvbft/evolvbft/consensus/mpa"
 )
 
 func TestCursorCompletionSharedPageAndIndependentReplay(t *testing.T) {
 	input, trust, bundle := confirmationFixture(t)
-	page := hotstuff.OriginalBatchPage{Descriptor: bundle.Descriptor, Results: []hotstuff.OriginalBatchResult{bundle.Proof.Result}, Shares: bundle.Shares}
-	verifier, err := hotstuff.NewClientBatchVerifier(trust)
+	page := mpa.OriginalBatchPage{Descriptor: bundle.Descriptor, Results: []mpa.OriginalBatchResult{bundle.Proof.Result}, Shares: bundle.Shares}
+	verifier, err := mpa.NewClientBatchVerifier(trust)
 	if err != nil || verifier.VerifyPage(page) != nil {
 		t.Fatal("original complete page rejected", err)
 	}
 	bad := page
-	bad.Results = append([]hotstuff.OriginalBatchResult(nil), page.Results...)
+	bad.Results = append([]mpa.OriginalBatchResult(nil), page.Results...)
 	bad.Results[0].Input = []byte("changed original input")
 	if verifier.VerifyPage(bad) == nil {
 		t.Fatal("page root did not bind the original input")
 	}
 	bad = page
-	bad.Shares = []hotstuff.OriginalBatchDone{page.Shares[0], page.Shares[0]}
+	bad.Shares = []mpa.OriginalBatchDone{page.Shares[0], page.Shares[0]}
 	if verifier.VerifyPage(bad) == nil {
 		t.Fatal("duplicate witness became threshold")
 	}
@@ -61,7 +61,7 @@ func TestCursorCompletionSharedPageAndIndependentReplay(t *testing.T) {
 			// A duplicate share and a malformed extra share cannot create a vote.
 			bad := page.Shares[index]
 			bad.Signature.Purpose = "invalid-purpose"
-			response = hotstuff.OriginalBatchAttestation{Descriptor: page.Descriptor, Shares: []hotstuff.OriginalBatchDone{bad, page.Shares[index], page.Shares[index]}}
+			response = mpa.OriginalBatchAttestation{Descriptor: page.Descriptor, Shares: []mpa.OriginalBatchDone{bad, page.Shares[index], page.Shares[index]}}
 		} else if request.URL.Path == "/tx/batch" {
 			bodyReads.Add(1)
 			response = page
@@ -125,7 +125,7 @@ func TestCursorCollectorRejectsOneWitnessAndBoundsPending(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer journal.close()
-	attestation := hotstuff.OriginalBatchAttestation{Descriptor: bundle.Descriptor, Shares: []hotstuff.OriginalBatchDone{bundle.Shares[0], bundle.Shares[0]}}
+	attestation := mpa.OriginalBatchAttestation{Descriptor: bundle.Descriptor, Shares: []mpa.OriginalBatchDone{bundle.Shares[0], bundle.Shares[0]}}
 	raw, _ = json.Marshal(attestation)
 	client := &http.Client{Transport: localTransport(func(*http.Request) (*http.Response, error) {
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(bytes.NewReader(raw))}, nil

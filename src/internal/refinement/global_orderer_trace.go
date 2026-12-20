@@ -11,15 +11,15 @@ import (
 	"os"
 	"strings"
 
-	"evolvbft/evolvbft/consensus/hotstuff"
+	"evolvbft/evolvbft/consensus/mpa"
 )
 
 // globalOrdererTraceFrame is deliberately private: the refinement boundary
 // reads the production WAL wire shape without making the file-frame type a
 // second production storage API.
 type globalOrdererTraceFrame struct {
-	Record      hotstuff.GlobalOrdererWALRecord `json:"record"`
-	ChecksumHex string                          `json:"checksum_hex"`
+	Record      mpa.GlobalOrdererWALRecord `json:"record"`
+	ChecksumHex string                     `json:"checksum_hex"`
 }
 
 // ErrUnknownGlobalOrdererEvent identifies a state-changing WAL record that
@@ -300,77 +300,77 @@ func DecodeGlobalOrdererSafetyTraceV1(path string, explicitSources ...any) ([]Ca
 	return DecodeGlobalOrdererSafetyTrace(path, explicitSources...)
 }
 
-func decodeGlobalOrdererTraceFrame(line []byte) (hotstuff.GlobalOrdererWALRecord, [digestSize]byte, error) {
+func decodeGlobalOrdererTraceFrame(line []byte) (mpa.GlobalOrdererWALRecord, [digestSize]byte, error) {
 	if len(line) == 0 || len(bytes.TrimSpace(line)) == 0 {
-		return hotstuff.GlobalOrdererWALRecord{}, [digestSize]byte{}, errors.New("source frame is empty")
+		return mpa.GlobalOrdererWALRecord{}, [digestSize]byte{}, errors.New("source frame is empty")
 	}
 	canonicalLine, err := canonicalJSON(line)
 	if err != nil {
-		return hotstuff.GlobalOrdererWALRecord{}, [digestSize]byte{}, fmt.Errorf("non-canonical frame JSON: %w", err)
+		return mpa.GlobalOrdererWALRecord{}, [digestSize]byte{}, fmt.Errorf("non-canonical frame JSON: %w", err)
 	}
 	outer, err := decodeTraceJSONObject(canonicalLine, "frame")
 	if err != nil {
-		return hotstuff.GlobalOrdererWALRecord{}, [digestSize]byte{}, err
+		return mpa.GlobalOrdererWALRecord{}, [digestSize]byte{}, err
 	}
 	if err := validateGlobalOrdererTraceFields(outer, false); err != nil {
-		return hotstuff.GlobalOrdererWALRecord{}, [digestSize]byte{}, err
+		return mpa.GlobalOrdererWALRecord{}, [digestSize]byte{}, err
 	}
 	if err := requireTraceFields(outer, "record", "checksum_hex"); err != nil {
-		return hotstuff.GlobalOrdererWALRecord{}, [digestSize]byte{}, err
+		return mpa.GlobalOrdererWALRecord{}, [digestSize]byte{}, err
 	}
 	if isJSONNull(outer["record"]) || isJSONNull(outer["checksum_hex"]) {
-		return hotstuff.GlobalOrdererWALRecord{}, [digestSize]byte{}, errors.New("frame record and checksum_hex must not be null")
+		return mpa.GlobalOrdererWALRecord{}, [digestSize]byte{}, errors.New("frame record and checksum_hex must not be null")
 	}
 
 	var frame globalOrdererTraceFrame
 	if err := decodeTraceJSON(canonicalLine, &frame, "frame"); err != nil {
-		return hotstuff.GlobalOrdererWALRecord{}, [digestSize]byte{}, err
+		return mpa.GlobalOrdererWALRecord{}, [digestSize]byte{}, err
 	}
 	canonicalFrame, err := json.Marshal(frame)
 	if err != nil {
-		return hotstuff.GlobalOrdererWALRecord{}, [digestSize]byte{}, fmt.Errorf("marshal canonical frame: %w", err)
+		return mpa.GlobalOrdererWALRecord{}, [digestSize]byte{}, fmt.Errorf("marshal canonical frame: %w", err)
 	}
 	if !bytes.Equal(line, canonicalFrame) {
-		return hotstuff.GlobalOrdererWALRecord{}, [digestSize]byte{}, errors.New("source frame bytes are not canonical")
+		return mpa.GlobalOrdererWALRecord{}, [digestSize]byte{}, errors.New("source frame bytes are not canonical")
 	}
 	recordFields, err := decodeTraceJSONObject(outer["record"], "record")
 	if err != nil {
-		return hotstuff.GlobalOrdererWALRecord{}, [digestSize]byte{}, err
+		return mpa.GlobalOrdererWALRecord{}, [digestSize]byte{}, err
 	}
 	if err := validateGlobalOrdererTraceFields(recordFields, true); err != nil {
-		return hotstuff.GlobalOrdererWALRecord{}, [digestSize]byte{}, err
+		return mpa.GlobalOrdererWALRecord{}, [digestSize]byte{}, err
 	}
 	if err := requireTraceFields(recordFields, "sequence", "format_version", "event"); err != nil {
-		return hotstuff.GlobalOrdererWALRecord{}, [digestSize]byte{}, err
+		return mpa.GlobalOrdererWALRecord{}, [digestSize]byte{}, err
 	}
 	for _, field := range []string{"sequence", "format_version", "event"} {
 		if isJSONNull(recordFields[field]) {
-			return hotstuff.GlobalOrdererWALRecord{}, [digestSize]byte{}, fmt.Errorf("record field %q must not be null", field)
+			return mpa.GlobalOrdererWALRecord{}, [digestSize]byte{}, fmt.Errorf("record field %q must not be null", field)
 		}
 	}
 	if frame.Record.Sequence == 0 {
-		return hotstuff.GlobalOrdererWALRecord{}, [digestSize]byte{}, errors.New("record sequence is zero")
+		return mpa.GlobalOrdererWALRecord{}, [digestSize]byte{}, errors.New("record sequence is zero")
 	}
 	if frame.Record.FormatVersion != 1 {
-		return hotstuff.GlobalOrdererWALRecord{}, [digestSize]byte{}, fmt.Errorf("unsupported record format version %d", frame.Record.FormatVersion)
+		return mpa.GlobalOrdererWALRecord{}, [digestSize]byte{}, fmt.Errorf("unsupported record format version %d", frame.Record.FormatVersion)
 	}
 	if len(frame.ChecksumHex) != sha256.Size*2 {
-		return hotstuff.GlobalOrdererWALRecord{}, [digestSize]byte{}, fmt.Errorf("checksum_hex has length %d, want %d", len(frame.ChecksumHex), sha256.Size*2)
+		return mpa.GlobalOrdererWALRecord{}, [digestSize]byte{}, fmt.Errorf("checksum_hex has length %d, want %d", len(frame.ChecksumHex), sha256.Size*2)
 	}
 	provided, err := hex.DecodeString(frame.ChecksumHex)
 	if err != nil {
-		return hotstuff.GlobalOrdererWALRecord{}, [digestSize]byte{}, fmt.Errorf("decode checksum_hex: %w", err)
+		return mpa.GlobalOrdererWALRecord{}, [digestSize]byte{}, fmt.Errorf("decode checksum_hex: %w", err)
 	}
 	if hex.EncodeToString(provided) != frame.ChecksumHex {
-		return hotstuff.GlobalOrdererWALRecord{}, [digestSize]byte{}, errors.New("checksum_hex must use lowercase canonical hex")
+		return mpa.GlobalOrdererWALRecord{}, [digestSize]byte{}, errors.New("checksum_hex must use lowercase canonical hex")
 	}
 	canonicalRecord, err := json.Marshal(frame.Record)
 	if err != nil {
-		return hotstuff.GlobalOrdererWALRecord{}, [digestSize]byte{}, fmt.Errorf("marshal record for checksum: %w", err)
+		return mpa.GlobalOrdererWALRecord{}, [digestSize]byte{}, fmt.Errorf("marshal record for checksum: %w", err)
 	}
 	digest := sha256.Sum256(canonicalRecord)
 	if !bytes.Equal(provided, digest[:]) {
-		return hotstuff.GlobalOrdererWALRecord{}, [digestSize]byte{}, errors.New("record checksum does not match canonical record")
+		return mpa.GlobalOrdererWALRecord{}, [digestSize]byte{}, errors.New("record checksum does not match canonical record")
 	}
 	// The record checksum authenticates the record payload. The refinement
 	// event must additionally bind the complete source frame, including the

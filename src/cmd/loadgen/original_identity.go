@@ -5,15 +5,15 @@ import (
 	"encoding/hex"
 	"encoding/json"
 
-	"evolvbft/evolvbft/consensus/hotstuff"
+	"evolvbft/evolvbft/consensus/mpa"
 )
 
 // The request's original open is retained through resolution and migration.
 // This client journal identity does not replace any protocol signature/hash.
-func originalOpenIdentity(open hotstuff.ReferenceOpen) string {
+func originalOpenIdentity(open mpa.ReferenceOpen) string {
 	raw, err := json.Marshal(struct {
 		Domain string
-		Open   hotstuff.ReferenceOpen
+		Open   mpa.ReferenceOpen
 	}{"evolvbft.client.original-open/v1", open})
 	if err != nil {
 		return ""
@@ -27,10 +27,10 @@ const logicalOriginalIdentityV1 = "evolvbft.client.logical-payload/v1"
 // A not-yet-admitted business may refresh its reservation context. Cursor,
 // root, deadline and challenge identify that attempt, not a new business.
 // The original subject, ordinal, purpose and payload commitment stay fixed.
-func logicalOriginalIdentity(open hotstuff.ReferenceOpen) string {
+func logicalOriginalIdentity(open mpa.ReferenceOpen) string {
 	raw, err := json.Marshal(struct {
 		Domain        string
-		Subject       hotstuff.ReferenceSubject
+		Subject       mpa.ReferenceSubject
 		Ordinal       uint64
 		Purpose       string
 		PayloadDigest []byte
@@ -42,7 +42,7 @@ func logicalOriginalIdentity(open hotstuff.ReferenceOpen) string {
 	return hex.EncodeToString(h[:])
 }
 
-func matchesOriginalIdentity(event requestEvent, open hotstuff.ReferenceOpen) bool {
+func matchesOriginalIdentity(event requestEvent, open mpa.ReferenceOpen) bool {
 	switch event.OriginalIdentitySchema {
 	case "":
 		// Retained v5 vectors predate logical retry grouping. Their original
@@ -56,7 +56,7 @@ func matchesOriginalIdentity(event requestEvent, open hotstuff.ReferenceOpen) bo
 }
 
 func tagOriginalRequest(event *requestEvent, input []byte) {
-	entry, err := hotstuff.DecodeReferenceEntry(input)
+	entry, err := mpa.DecodeReferenceEntry(input)
 	if err == nil && entry.Open != nil && entry.Open.Purpose == "payload" && (entry.Kind == "open" || entry.Kind == "resolve") {
 		event.OriginalRequestID = logicalOriginalIdentity(*entry.Open)
 		event.OriginalPhase = entry.Kind

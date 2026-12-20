@@ -3,7 +3,7 @@ package hydra
 import (
 	"testing"
 
-	"evolvbft/evolvbft/consensus/reconfig"
+	"evolvbft/evolvbft/consensus/dmr"
 	"evolvbft/evolvbft/types"
 )
 
@@ -21,7 +21,7 @@ func TestInstallCommittedConfigurationWithPermitRequiresPermit(t *testing.T) {
 		}, QuorumSize: 1,
 	}
 
-	err = manager.InstallCommittedConfigurationWithPermit(config, reconfig.ClusterActivationRecord{}, nil, false)
+	err = manager.InstallCommittedConfigurationWithPermit(config, dmr.ClusterActivationRecord{}, nil, false)
 	if err == nil {
 		t.Fatal("certified Hydra installation accepted a missing permit")
 	}

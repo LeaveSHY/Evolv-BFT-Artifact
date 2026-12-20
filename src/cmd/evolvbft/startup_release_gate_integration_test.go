@@ -4,16 +4,16 @@ import (
 	"path/filepath"
 	"testing"
 
-	"evolvbft/evolvbft/consensus/hotstuff"
+	"evolvbft/evolvbft/consensus/mpa"
 	ebcrypto "evolvbft/evolvbft/crypto"
 	"evolvbft/evolvbft/storage"
 	"evolvbft/evolvbft/types"
 )
 
-func newSealedStartupLane(t *testing.T) (*hotstuff.Engine, hotstuff.StartupReleasePermit) {
+func newSealedStartupLane(t *testing.T) (*mpa.Engine, mpa.StartupReleasePermit) {
 	t.Helper()
 	tmp := t.TempDir()
-	store, err := hotstuff.NewFileStartupDecisionStore(filepath.Join(tmp, "startup.jsonl"))
+	store, err := mpa.NewFileStartupDecisionStore(filepath.Join(tmp, "startup.jsonl"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -25,18 +25,18 @@ func newSealedStartupLane(t *testing.T) (*hotstuff.Engine, hotstuff.StartupRelea
 		Lane:              domain.Lane,
 		Phase:             types.PhaseDecide,
 	}
-	vector := hotstuff.StartupRecoveryVector{
+	vector := mpa.StartupRecoveryVector{
 		RequireComplete:    true,
 		RequireApplication: true,
-		Orderer: hotstuff.GlobalOrdererRecoverySnapshot{
+		Orderer: mpa.GlobalOrdererRecoverySnapshot{
 			NumInstances:    1,
 			InitialRank:     1,
 			NextRank:        1,
 			ContractVersion: 3,
-			AckContractMode: hotstuff.AckContractDurableV3,
+			AckContractMode: mpa.AckContractDurableV3,
 		},
 		LanePrefixes: []storage.CommittedPrefix{{Domain: domain}},
-		SafetyStates: []hotstuff.ConsensusSafetyState{{
+		SafetyStates: []mpa.ConsensusSafetyState{{
 			FormatVersion: 1,
 			NodeID:        1,
 			Domain:        domain,
@@ -45,22 +45,22 @@ func newSealedStartupLane(t *testing.T) (*hotstuff.Engine, hotstuff.StartupRelea
 			CommitQC:      zeroQC,
 		}},
 	}
-	applicationSnapshot := hotstuff.ApplicationRecoverySnapshot{
+	applicationSnapshot := mpa.ApplicationRecoverySnapshot{
 		FormatVersion: 1,
 	}
-	applicationSnapshot.PrefixDigest = hotstuff.ComputeApplicationRecoveryPrefixDigest(applicationSnapshot)
-	vector.Application, err = hotstuff.ApplicationRecoverySnapshotV1FromSnapshot(applicationSnapshot)
+	applicationSnapshot.PrefixDigest = mpa.ComputeApplicationRecoveryPrefixDigest(applicationSnapshot)
+	vector.Application, err = mpa.ApplicationRecoverySnapshotV1FromSnapshot(applicationSnapshot)
 	if err != nil {
 		t.Fatalf("build empty application recovery snapshot: %v", err)
 	}
-	record, err := hotstuff.NewStartupDecisionRecordV2(vector, hotstuff.StartupRecoveryDecision{Ready: true})
+	record, err := mpa.NewStartupDecisionRecordV2(vector, mpa.StartupRecoveryDecision{Ready: true})
 	if err != nil {
 		t.Fatalf("build startup decision: %v", err)
 	}
 	if err := store.AppendV2(record); err != nil {
 		t.Fatalf("append startup decision: %v", err)
 	}
-	permit, err := hotstuff.NewStartupReleasePermit(store, vector)
+	permit, err := mpa.NewStartupReleasePermit(store, vector)
 	if err != nil {
 		t.Fatalf("construct startup release permit: %v", err)
 	}
@@ -80,15 +80,15 @@ func newSealedStartupLane(t *testing.T) (*hotstuff.Engine, hotstuff.StartupRelea
 	if err != nil {
 		t.Fatalf("create strict engine signer: %v", err)
 	}
-	votingGroup := hotstuff.NewCertifiedVotingGroup()
-	options := hotstuff.DefaultEngineOptions()
+	votingGroup := mpa.NewCertifiedVotingGroup()
+	options := mpa.DefaultEngineOptions()
 	options.DeploymentVersion = domain.DeploymentVersion
 	options.ConsensusSigner = signer
 	options.KeyRegistry = registry
-	options.ConsensusSafetyStore = hotstuff.NewMemoryConsensusSafetyStore()
+	options.ConsensusSafetyStore = mpa.NewMemoryConsensusSafetyStore()
 	options.VotingGroup = votingGroup
 	options.AllowLegacyExperimentKeys = false
-	engine := hotstuff.NewEngineWithInstanceAndOptions(
+	engine := mpa.NewEngineWithInstanceAndOptions(
 		1, (*types.Keypair)(keypair), valSet, nil, storage.NewStorageManager(1),
 		0, 1, "startup-release-gate-test", nil, options,
 	)
@@ -101,7 +101,7 @@ func newSealedStartupLane(t *testing.T) (*hotstuff.Engine, hotstuff.StartupRelea
 
 func TestApplyCertifiedStartupVotingGateUsesDurablePermit(t *testing.T) {
 	engine, permit := newSealedStartupLane(t)
-	if err := applyCertifiedStartupVotingGate([]*hotstuff.Engine{engine}, true, permit); err != nil {
+	if err := applyCertifiedStartupVotingGate([]*mpa.Engine{engine}, true, permit); err != nil {
 		t.Fatalf("apply startup release permit: %v", err)
 	}
 	if engine.VotingFenced() {
@@ -111,7 +111,7 @@ func TestApplyCertifiedStartupVotingGateUsesDurablePermit(t *testing.T) {
 
 func TestRecoveryPublishesStartupPermitOnlyOnce(t *testing.T) {
 	engine, permit := newSealedStartupLane(t)
-	engines := []*hotstuff.Engine{engine}
+	engines := []*mpa.Engine{engine}
 	gate := newRuntimeStartupUnfenceGate()
 	gate.SetReleasePermit(permit)
 	if allEnginesReleased(engines) {

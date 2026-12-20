@@ -82,7 +82,7 @@ def launch(args, work, node, children):
                 probe.bind((LOCAL, base + index))
     for i in range(args.nodes):
         state = work / "data" / f"node-{i}"
-        for name in ("hotstuff", "startup", "activation", "gbc", "state-sync", "blocks",
+        for name in ("mpa", "startup", "activation", "gbc", "state-sync", "blocks",
                      "orderer", "executor", "application", "original-signatures"):
             (state / name).mkdir(parents=True)
         config = work / "config"

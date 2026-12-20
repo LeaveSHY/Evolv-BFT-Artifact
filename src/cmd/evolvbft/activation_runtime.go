@@ -13,23 +13,23 @@ import (
 
 	"go.dedis.ch/kyber/v3"
 
-	"evolvbft/evolvbft/adaptive"
 	"evolvbft/evolvbft/bootstrap"
+	"evolvbft/evolvbft/consensus/dmr"
 	"evolvbft/evolvbft/consensus/gbc"
-	"evolvbft/evolvbft/consensus/hotstuff"
-	"evolvbft/evolvbft/consensus/reconfig"
+	"evolvbft/evolvbft/consensus/mpa"
 	ebcrypto "evolvbft/evolvbft/crypto"
 	"evolvbft/evolvbft/hydra"
 	"evolvbft/evolvbft/membership"
 	"evolvbft/evolvbft/network/libp2p"
+	"evolvbft/evolvbft/sea"
 	"evolvbft/evolvbft/types"
 )
 
 type runtimeActivationAuthority struct {
-	coordinator         *reconfig.CertifiedActivationCoordinator
-	handoff             *reconfig.NetworkHandoffFenceAuthority
-	ledger              *adaptive.DeploymentFaultLedgerAuthority
-	deployment          *adaptive.DeploymentFaultLedger
+	coordinator         *dmr.CertifiedActivationCoordinator
+	handoff             *dmr.NetworkHandoffFenceAuthority
+	ledger              *sea.DeploymentFaultLedgerAuthority
+	deployment          *sea.DeploymentFaultLedger
 	activationPath      string
 	startupGate         *runtimeStartupUnfenceGate
 	applicationRecovery *runtimeStartupApplicationRecoveryGate
@@ -39,30 +39,30 @@ type runtimeActivationAuthority struct {
 // never publishes a process release permit and is removed after each attempt.
 type runtimeStartupApplicationRecoveryGate struct {
 	mu     sync.Mutex
-	permit hotstuff.StartupApplicationRecoveryPermit
+	permit mpa.StartupApplicationRecoveryPermit
 }
 
-func (g *runtimeStartupApplicationRecoveryGate) snapshot() hotstuff.StartupApplicationRecoveryPermit {
+func (g *runtimeStartupApplicationRecoveryGate) snapshot() mpa.StartupApplicationRecoveryPermit {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	return g.permit
 }
 
-func (a *runtimeActivationAuthority) RecoverStartupApplication(block *types.Block, rank uint64, target *types.ValidatorSet, transitions []*types.EpochTransition, permit hotstuff.StartupApplicationRecoveryPermit) error {
+func (a *runtimeActivationAuthority) RecoverStartupApplication(block *types.Block, rank uint64, target *types.ValidatorSet, transitions []*types.EpochTransition, permit mpa.StartupApplicationRecoveryPermit) error {
 	if a == nil || a.coordinator == nil || a.applicationRecovery == nil || permit == nil {
-		return hotstuff.ErrStartupReleasePermitRequired
+		return mpa.ErrStartupReleasePermitRequired
 	}
-	request, err := hotstuff.StartupApplicationRecoveryRequest(permit)
+	request, err := mpa.StartupApplicationRecoveryRequest(permit)
 	if err != nil {
 		return err
 	}
 	if block == nil || rank != request.ActivationRank || !bytes.Equal(block.Hash, request.CommittedBlockHash) || target == nil || !bytes.Equal(target.Hash(), request.TargetValidatorSet.Hash()) {
-		return hotstuff.ErrApplicationReceiptConflict
+		return mpa.ErrApplicationReceiptConflict
 	}
 	a.applicationRecovery.mu.Lock()
 	if a.applicationRecovery.permit != nil {
 		a.applicationRecovery.mu.Unlock()
-		return errors.New("reconfig: startup application recovery is already active")
+		return errors.New("dmr: startup application recovery is already active")
 	}
 	a.applicationRecovery.permit = permit
 	a.applicationRecovery.mu.Unlock()
@@ -77,7 +77,7 @@ func (a *runtimeActivationAuthority) RecoverStartupApplication(block *types.Bloc
 	}
 	for _, record := range history {
 		if record.Request.ActivationRank == rank {
-			if err := hotstuff.ValidateStartupApplicationRecoveryPermit(permit, record); err != nil {
+			if err := mpa.ValidateStartupApplicationRecoveryPermit(permit, record); err != nil {
 				return err
 			}
 			return a.coordinator.RecoverConsumers()
@@ -94,22 +94,22 @@ func (a *runtimeActivationAuthority) RecoverStartupApplication(block *types.Bloc
 // coordinator validator boundary prevents a valid local-lane certificate or
 // cached prefix from becoming a global eviction capability.
 type runtimeActivationAuthorityStateValidator struct {
-	ledger *adaptive.DeploymentFaultLedgerAuthority
+	ledger *sea.DeploymentFaultLedgerAuthority
 	gbc    *gbc.Node
 }
 
-func (v runtimeActivationAuthorityStateValidator) ValidateAuthorityState(request reconfig.ActivationRequest, budget reconfig.CertifiedFaultBudget, retirements []types.IdentityRetirementCertificate, state []byte) error {
+func (v runtimeActivationAuthorityStateValidator) ValidateAuthorityState(request dmr.ActivationRequest, budget dmr.CertifiedFaultBudget, retirements []types.IdentityRetirementCertificate, state []byte) error {
 	if v.ledger == nil || v.gbc == nil {
-		return errors.New("reconfig: runtime authority validator lacks deployment ledger or durable GBC")
+		return errors.New("dmr: runtime authority validator lacks deployment ledger or durable GBC")
 	}
 	if err := v.ledger.ValidateAuthorityState(request, budget, retirements, state); err != nil {
 		return err
 	}
 	installed, err := v.ledger.Snapshot()
 	if err != nil {
-		return fmt.Errorf("reconfig: snapshot installed identity ledger for GBC retirement check: %w", err)
+		return fmt.Errorf("dmr: snapshot installed identity ledger for GBC retirement check: %w", err)
 	}
-	transition := reconfig.Transition{
+	transition := dmr.Transition{
 		Version:     request.TransitionVersion,
 		OldConfigID: request.OldConfigID,
 		NewConfigID: request.NewConfigID,
@@ -119,7 +119,7 @@ func (v runtimeActivationAuthorityStateValidator) ValidateAuthorityState(request
 	for _, certificate := range retirements {
 		if runtimeContainsIdentity(installed.GlobalReplicaMembers, certificate.IdentityID) && !runtimeContainsIdentity(request.NewMembers, certificate.IdentityID) {
 			if err := v.gbc.VerifyFreshGBCPrefixForTransition(transition, certificate); err != nil {
-				return fmt.Errorf("reconfig: global retirement %d lacks a fresh certified GBC prefix: %w", certificate.IdentityID, err)
+				return fmt.Errorf("dmr: global retirement %d lacks a fresh certified GBC prefix: %w", certificate.IdentityID, err)
 			}
 		}
 	}
@@ -143,7 +143,7 @@ func runtimeContainsIdentity(ids []uint64, target uint64) bool {
 type runtimeStartupUnfenceGate struct {
 	released atomic.Bool
 	permitMu sync.RWMutex
-	permit   hotstuff.StartupReleasePermit
+	permit   mpa.StartupReleasePermit
 	errMu    sync.RWMutex
 	lastErr  error
 }
@@ -172,7 +172,7 @@ func (g *runtimeStartupUnfenceGate) Released() bool {
 // the startup decision WAL was appended, fsynced, reloaded, and verified
 // against the complete recovery vector.  The gate may be marked released for
 // legacy compatibility, but a strict engine still requires this capability.
-func (g *runtimeStartupUnfenceGate) SetReleasePermit(permit hotstuff.StartupReleasePermit) {
+func (g *runtimeStartupUnfenceGate) SetReleasePermit(permit mpa.StartupReleasePermit) {
 	if g == nil {
 		return
 	}
@@ -185,7 +185,7 @@ func (g *runtimeStartupUnfenceGate) SetReleasePermit(permit hotstuff.StartupRele
 	}
 }
 
-func (g *runtimeStartupUnfenceGate) releasePermit() hotstuff.StartupReleasePermit {
+func (g *runtimeStartupUnfenceGate) releasePermit() mpa.StartupReleasePermit {
 	if g == nil {
 		return nil
 	}
@@ -214,9 +214,9 @@ func (g *runtimeStartupUnfenceGate) recordUnfenceError(err error) {
 	g.errMu.Unlock()
 }
 
-func (g *runtimeStartupUnfenceGate) Unfence(engines []*hotstuff.Engine) error {
+func (g *runtimeStartupUnfenceGate) Unfence(engines []*mpa.Engine) error {
 	if !g.Released() {
-		err := hotstuff.ErrStartupReleasePermitRequired
+		err := mpa.ErrStartupReleasePermitRequired
 		g.recordUnfenceError(err)
 		return err
 	}
@@ -226,7 +226,7 @@ func (g *runtimeStartupUnfenceGate) Unfence(engines []*hotstuff.Engine) error {
 		// may replay an activation before the complete startup vector has been
 		// durably recorded; keep every engine fenced until main publishes the
 		// opaque permit minted from the reloaded decision record.
-		err := hotstuff.ErrStartupReleasePermitRequired
+		err := mpa.ErrStartupReleasePermitRequired
 		g.SetReleased(false)
 		g.recordUnfenceError(err)
 		return err
@@ -249,7 +249,7 @@ func (g *runtimeStartupUnfenceGate) Unfence(engines []*hotstuff.Engine) error {
 // certified activation barrier.  Dynamic activation replaces the startup
 // permit with the successor's coordinator permit, so attempting to replay the
 // old startup release here would (correctly) fail its group-digest check.
-func allEnginesReleased(engines []*hotstuff.Engine) bool {
+func allEnginesReleased(engines []*mpa.Engine) bool {
 	if len(engines) == 0 {
 		return false
 	}
@@ -269,7 +269,7 @@ func allEnginesReleased(engines []*hotstuff.Engine) bool {
 // journal-backed recovery replay is safe to defer.
 type runtimeStartupMutationGate struct {
 	mu      sync.Mutex
-	permit  hotstuff.StartupReleasePermit
+	permit  mpa.StartupReleasePermit
 	pending func() error
 }
 
@@ -279,16 +279,16 @@ func newRuntimeStartupMutationGate() *runtimeStartupMutationGate {
 
 func (g *runtimeStartupMutationGate) Run(recovering bool, mutation func() error) error {
 	if g == nil || mutation == nil {
-		return errors.New("reconfig: startup mutation is unavailable")
+		return errors.New("dmr: startup mutation is unavailable")
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.permit == nil {
 		if !recovering {
-			return hotstuff.ErrStartupReleasePermitRequired
+			return mpa.ErrStartupReleasePermitRequired
 		}
 		if g.pending != nil {
-			return errors.New("reconfig: startup recovery mutation is already pending")
+			return errors.New("dmr: startup recovery mutation is already pending")
 		}
 		g.pending = mutation
 		return nil
@@ -308,9 +308,9 @@ func (g *runtimeStartupMutationGate) HasPending() bool {
 // SetPermit applies a deferred recovery mutation before publishing the permit
 // to this gate. If the mutation fails, the permit remains unpublished and the
 // pending closure is retained for a fail-closed retry.
-func (g *runtimeStartupMutationGate) SetPermit(permit hotstuff.StartupReleasePermit) error {
+func (g *runtimeStartupMutationGate) SetPermit(permit mpa.StartupReleasePermit) error {
 	if g == nil {
-		return errors.New("reconfig: startup mutation gate is unavailable")
+		return errors.New("dmr: startup mutation gate is unavailable")
 	}
 	g.mu.Lock()
 	if permit == nil {
@@ -339,39 +339,39 @@ func newRuntimeActivationAuthority(
 	cfg *bootstrap.EngineConfig,
 	manifest *bootstrap.GenesisManifest,
 	certificate *bootstrap.DeploymentFaultCertificate,
-	ledger *adaptive.DeploymentFaultLedger,
+	ledger *sea.DeploymentFaultLedger,
 	committee gbc.GBCCommitteeConfig,
 	gbcNode *gbc.Node,
 	laneRegistries map[uint64]*ebcrypto.KeyRegistry,
 	signerProvider ebcrypto.ConsensusSignerProvider,
 	handoffInbound <-chan []byte,
 	memberMgr *membership.MembershipManager,
-	engines []*hotstuff.Engine,
+	engines []*mpa.Engine,
 	net *libp2p.P2PNetwork,
 	topic string,
 	hydraMgr *hydra.HydraManager,
-	executor *hotstuff.Executor,
+	executor *mpa.Executor,
 ) (*runtimeActivationAuthority, error) {
 	if cfg == nil || manifest == nil || certificate == nil || ledger == nil || gbcNode == nil || signerProvider == nil || handoffInbound == nil || net == nil {
-		return nil, errors.New("reconfig: certified runtime authority inputs are incomplete")
+		return nil, errors.New("dmr: certified runtime authority inputs are incomplete")
 	}
 	if len(laneRegistries) != len(engines) || len(laneRegistries) == 0 {
-		return nil, errors.New("reconfig: certified runtime lane registries are incomplete")
+		return nil, errors.New("dmr: certified runtime lane registries are incomplete")
 	}
 	startupGate := newRuntimeStartupUnfenceGate()
 	current := memberMgr.GetCurrentConfig()
 	if current == nil {
-		return nil, errors.New("reconfig: current membership configuration is unavailable")
+		return nil, errors.New("dmr: current membership configuration is unavailable")
 	}
 	authorityKeys, err := manifest.BuildDeploymentAuthorityKeys()
 	if err != nil {
 		return nil, err
 	}
-	ledgerAuthority, err := adaptive.NewDeploymentFaultLedgerAuthority(*ledger)
+	ledgerAuthority, err := sea.NewDeploymentFaultLedgerAuthority(*ledger)
 	if err != nil {
 		return nil, err
 	}
-	installed := make(map[uint64]reconfig.InstalledConfiguration, len(engines))
+	installed := make(map[uint64]dmr.InstalledConfiguration, len(engines))
 	registries := make(map[uint64]*ebcrypto.KeyRegistry, len(engines))
 	lanes := make([]uint64, 0, len(engines))
 	members := make([]uint64, 0, len(current.Validators))
@@ -383,35 +383,35 @@ func newRuntimeActivationAuthority(
 	sort.Slice(members, func(i, j int) bool { return members[i] < members[j] })
 	for _, engine := range engines {
 		if engine == nil {
-			return nil, errors.New("reconfig: nil engine in certified authority")
+			return nil, errors.New("dmr: nil engine in certified authority")
 		}
 		lane := engine.GetInstanceID()
 		budget, ok := ledger.PipelineBudgets[lane]
 		if !ok {
-			return nil, fmt.Errorf("reconfig: deployment ledger lacks pipeline %d", lane)
+			return nil, fmt.Errorf("dmr: deployment ledger lacks pipeline %d", lane)
 		}
 		registry := laneRegistries[lane]
 		if registry == nil {
-			return nil, fmt.Errorf("reconfig: lane %d registry is unavailable", lane)
+			return nil, fmt.Errorf("dmr: lane %d registry is unavailable", lane)
 		}
 		domain := types.SigningDomain{DeploymentVersion: certificate.DeploymentVersion, ConfigID: current.ID, Epoch: current.ID, Lane: lane}
-		installed[lane] = reconfig.InstalledConfiguration{Version: current.ID, ID: current.ID, Domain: domain, Members: append([]uint64(nil), members...), Budget: reconfig.CertifiedFaultBudget{Value: budget.Value, Version: budget.Version, ProvenByzantine: append([]uint64(nil), budget.ProvenByzantine...)}}
+		installed[lane] = dmr.InstalledConfiguration{Version: current.ID, ID: current.ID, Domain: domain, Members: append([]uint64(nil), members...), Budget: dmr.CertifiedFaultBudget{Value: budget.Value, Version: budget.Version, ProvenByzantine: append([]uint64(nil), budget.ProvenByzantine...)}}
 		registries[lane] = registry
 		lanes = append(lanes, lane)
 	}
 	sort.Slice(lanes, func(i, j int) bool { return lanes[i] < lanes[j] })
-	var evidence reconfig.ActivationEvidenceProvider = reconfig.ActivationEvidenceProviderFunc(func(reconfig.ActivationRequest) (reconfig.ActivationEvidenceBundle, error) {
-		return reconfig.ActivationEvidenceBundle{}, errors.New("reconfig: no request-bound activation evidence provider configured; dynamic activation frozen")
+	var evidence dmr.ActivationEvidenceProvider = dmr.ActivationEvidenceProviderFunc(func(dmr.ActivationRequest) (dmr.ActivationEvidenceBundle, error) {
+		return dmr.ActivationEvidenceBundle{}, errors.New("dmr: no request-bound activation evidence provider configured; dynamic activation frozen")
 	})
 	if path := stringsTrim(cfg.ActivationEvidencePath); path != "" {
-		provider, providerErr := reconfig.NewFileActivationEvidenceProvider(path)
+		provider, providerErr := dmr.NewFileActivationEvidenceProvider(path)
 		if providerErr != nil {
 			return nil, providerErr
 		}
 		evidence = provider
 	}
-	var stateSnapshots reconfig.LocalStateSnapshotManager = reconfig.LocalStateSnapshotManagerFunc(func(types.StateSyncCertificate, *ebcrypto.KeyRegistry) error {
-		return errors.New("reconfig: no digest-addressed state snapshot source configured; dynamic activation frozen")
+	var stateSnapshots dmr.LocalStateSnapshotManager = dmr.LocalStateSnapshotManagerFunc(func(types.StateSyncCertificate, *ebcrypto.KeyRegistry) error {
+		return errors.New("dmr: no digest-addressed state snapshot source configured; dynamic activation frozen")
 	})
 	if sourcePath := stringsTrim(cfg.StateSnapshotSourcePath); sourcePath != "" {
 		stateSnapshotPath := stringsTrim(cfg.StateSnapshotStatePath)
@@ -422,7 +422,7 @@ func newRuntimeActivationAuthority(
 		if applicationErr != nil {
 			return nil, applicationErr
 		}
-		manager, managerErr := reconfig.NewFileStateSnapshotManager(reconfig.FileStateSnapshotManagerConfig{
+		manager, managerErr := dmr.NewFileStateSnapshotManager(dmr.FileStateSnapshotManagerConfig{
 			LocalIdentity: cfg.NodeID, SourceDirectory: sourcePath, StateDirectory: stateSnapshotPath, SignerProvider: signerProvider,
 			Application: application,
 		})
@@ -435,24 +435,24 @@ func newRuntimeActivationAuthority(
 	if statePath == "" {
 		statePath = filepath.Join("data", fmt.Sprintf("node-%d", cfg.NodeID), "activation", "state.jsonl")
 	}
-	store, err := reconfig.NewFileClusterActivationStore(statePath)
+	store, err := dmr.NewFileClusterActivationStore(statePath)
 	if err != nil {
 		return nil, err
 	}
-	transitionJournals := make(map[uint64]reconfig.CertifiedTransitionJournal, len(lanes))
+	transitionJournals := make(map[uint64]dmr.CertifiedTransitionJournal, len(lanes))
 	activationDirectory := filepath.Dir(statePath)
 	for _, lane := range lanes {
 		journalPath := filepath.Join(activationDirectory, fmt.Sprintf("transition-lane-%d.jsonl", lane))
-		journal, journalErr := reconfig.NewFileCertifiedTransitionJournal(journalPath)
+		journal, journalErr := dmr.NewFileCertifiedTransitionJournal(journalPath)
 		if journalErr != nil {
-			return nil, fmt.Errorf("reconfig: create certified transition journal for lane %d: %w", lane, journalErr)
+			return nil, fmt.Errorf("dmr: create certified transition journal for lane %d: %w", lane, journalErr)
 		}
 		transitionJournals[lane] = journal
 	}
-	anchor := reconfig.TransitionAnchorFunc(func(payload []byte, targetConfigID uint64) (reconfig.GBCCommitCertificate, error) {
+	anchor := dmr.TransitionAnchorFunc(func(payload []byte, targetConfigID uint64) (dmr.GBCCommitCertificate, error) {
 		return gbcNode.ProposeOrAwaitMembership(payload, targetConfigID, 3*cfgTimeout(cfg))
 	})
-	handoffAuthority, err := reconfig.NewNetworkHandoffFenceAuthority(reconfig.NetworkHandoffFenceAuthorityConfig{
+	handoffAuthority, err := dmr.NewNetworkHandoffFenceAuthority(dmr.NetworkHandoffFenceAuthorityConfig{
 		LocalIdentity:  cfg.NodeID,
 		SignerProvider: signerProvider,
 		Publish: func(payload []byte) error {
@@ -471,16 +471,16 @@ func newRuntimeActivationAuthority(
 		}
 	}()
 	applicationRecovery := &runtimeStartupApplicationRecoveryGate{}
-	certifiedInstaller := reconfig.CertifiedClusterActivationInstallerFunc(func(record reconfig.ClusterActivationRecord, contexts map[uint64]reconfig.LaneSecurityContext, permit reconfig.CertifiedInstallPermit, recovering bool) error {
+	certifiedInstaller := dmr.CertifiedClusterActivationInstallerFunc(func(record dmr.ClusterActivationRecord, contexts map[uint64]dmr.LaneSecurityContext, permit dmr.CertifiedInstallPermit, recovering bool) error {
 		return installCertifiedClusterActivationWithRecoveryPermit(record, contexts, permit, memberMgr, engines, net, topic, hydraMgr, ledgerAuthority, recovering, true, executor, applicationRecovery.snapshot())
 	})
-	coordinator, err := reconfig.NewCertifiedActivationCoordinator(reconfig.CertifiedActivationCoordinatorConfig{
+	coordinator, err := dmr.NewCertifiedActivationCoordinator(dmr.CertifiedActivationCoordinatorConfig{
 		LocalIdentity: cfg.NodeID, DeploymentVersion: certificate.DeploymentVersion,
 		InstalledByLane: installed, RegistriesByLane: registries, AuthorityKeys: authorityKeys,
 		TransitionJournalsByLane: transitionJournals, RequireCertifiedTransitionJournal: true,
 		SignerProvider: signerProvider, EvidenceProvider: evidence, AuthorityValidator: runtimeActivationAuthorityStateValidator{ledger: ledgerAuthority, gbc: gbcNode},
 		Anchor: anchor, HandoffAuthority: handoffAuthority, StateSnapshots: stateSnapshots, Store: store, CertifiedInstaller: certifiedInstaller, RequireCertifiedInstaller: true,
-		GBCCertificateValid: func(cert reconfig.GBCCommitCertificate) bool {
+		GBCCertificateValid: func(cert dmr.GBCCommitCertificate) bool {
 			// Do not capture the genesis committee here.  A transition may be
 			// committed just before or just after a certified committee rotation;
 			// the GBC node owns the current and historical committee registry and
@@ -530,7 +530,7 @@ func newRuntimeActivationAuthority(
 	return authority, nil
 }
 
-func referenceSnapshotApplicationForRuntime(cfg *bootstrap.EngineConfig, executor *hotstuff.Executor) (reconfig.StateSnapshotApplication, error) {
+func referenceSnapshotApplicationForRuntime(cfg *bootstrap.EngineConfig, executor *mpa.Executor) (dmr.StateSnapshotApplication, error) {
 	if cfg == nil || stringsTrim(cfg.ReferenceApplicationPath) == "" {
 		return nil, nil
 	}
@@ -539,7 +539,7 @@ func referenceSnapshotApplicationForRuntime(cfg *bootstrap.EngineConfig, executo
 
 // SetStartupReleasePermit publishes the durable startup capability to the
 // coordinator callback.  A nil permit always leaves strict engines fenced.
-func (a *runtimeActivationAuthority) SetStartupReleasePermit(permit hotstuff.StartupReleasePermit) {
+func (a *runtimeActivationAuthority) SetStartupReleasePermit(permit mpa.StartupReleasePermit) {
 	if a == nil || a.startupGate == nil {
 		return
 	}
@@ -576,28 +576,28 @@ func cfgTimeout(cfg *bootstrap.EngineConfig) time.Duration {
 // set without publishing voting availability.  The runtime unfence callback
 // is intentionally split into a read-only preflight and a write-locked commit
 // so a late lane/domain mismatch cannot release an earlier lane.
-func preflightCertifiedStartupVotingGate(engines []*hotstuff.Engine, permit hotstuff.StartupReleasePermit) error {
-	_, err := hotstuff.PreflightCertifiedStartupRelease(engines, permit)
+func preflightCertifiedStartupVotingGate(engines []*mpa.Engine, permit mpa.StartupReleasePermit) error {
+	_, err := mpa.PreflightCertifiedStartupRelease(engines, permit)
 	return err
 }
 
 // releaseCertifiedStartupVotingGate performs the single atomic certified
 // startup publication.  Commit revalidates the opaque plan under the shared
 // voting-group write lock before clearing any activation fence.
-func releaseCertifiedStartupVotingGate(engines []*hotstuff.Engine, permit hotstuff.StartupReleasePermit) error {
-	plan, err := hotstuff.PreflightCertifiedStartupRelease(engines, permit)
+func releaseCertifiedStartupVotingGate(engines []*mpa.Engine, permit mpa.StartupReleasePermit) error {
+	plan, err := mpa.PreflightCertifiedStartupRelease(engines, permit)
 	if err != nil {
 		return err
 	}
-	return hotstuff.CommitCertifiedStartupRelease(plan)
+	return mpa.CommitCertifiedStartupRelease(plan)
 }
 
 // applyCertifiedStartupVotingGate is the single process-start publication
 // point for certified data-plane voting.  Runtime activation has its own fence
 // callbacks, but process restart must additionally recover GBC, the activation
-// history, Membership/Hydra/HotStuff, the identity ledger, and the Executor
+// history, Membership/Hydra/MPA, the identity ledger, and the Executor
 // mirror before any genesis-created engine is allowed to vote.
-func applyCertifiedStartupVotingGate(engines []*hotstuff.Engine, ready bool, permit hotstuff.StartupReleasePermit) error {
+func applyCertifiedStartupVotingGate(engines []*mpa.Engine, ready bool, permit mpa.StartupReleasePermit) error {
 	if !ready {
 		for _, engine := range engines {
 			if engine != nil {
@@ -606,9 +606,9 @@ func applyCertifiedStartupVotingGate(engines []*hotstuff.Engine, ready bool, per
 		}
 		return nil
 	}
-	plan, err := hotstuff.PreflightCertifiedStartupRelease(engines, permit)
+	plan, err := mpa.PreflightCertifiedStartupRelease(engines, permit)
 	if err == nil {
-		err = hotstuff.CommitCertifiedStartupRelease(plan)
+		err = mpa.CommitCertifiedStartupRelease(plan)
 	}
 	if err != nil {
 		for _, engine := range engines {
@@ -620,89 +620,89 @@ func applyCertifiedStartupVotingGate(engines []*hotstuff.Engine, ready bool, per
 	return err
 }
 
-func installCertifiedClusterActivationWithPermit(record reconfig.ClusterActivationRecord, contexts map[uint64]reconfig.LaneSecurityContext, permit reconfig.CertifiedInstallPermit, memberMgr *membership.MembershipManager, engines []*hotstuff.Engine, net *libp2p.P2PNetwork, topic string, hydraMgr *hydra.HydraManager, ledgerAuthority *adaptive.DeploymentFaultLedgerAuthority, recovering bool) error {
+func installCertifiedClusterActivationWithPermit(record dmr.ClusterActivationRecord, contexts map[uint64]dmr.LaneSecurityContext, permit dmr.CertifiedInstallPermit, memberMgr *membership.MembershipManager, engines []*mpa.Engine, net *libp2p.P2PNetwork, topic string, hydraMgr *hydra.HydraManager, ledgerAuthority *sea.DeploymentFaultLedgerAuthority, recovering bool) error {
 	return installCertifiedClusterActivationWithPermitModeAndExecutor(record, contexts, permit, memberMgr, engines, net, topic, hydraMgr, ledgerAuthority, recovering, true, nil)
 }
 
 // installCertifiedClusterActivationWithPermitAndExecutor is the production
 // adapter. The global Executor consumes all lanes, so its installed-domain
 // mirror must advance together with the certified engine barrier.
-func installCertifiedClusterActivationWithPermitAndExecutor(record reconfig.ClusterActivationRecord, contexts map[uint64]reconfig.LaneSecurityContext, permit reconfig.CertifiedInstallPermit, memberMgr *membership.MembershipManager, engines []*hotstuff.Engine, net *libp2p.P2PNetwork, topic string, hydraMgr *hydra.HydraManager, ledgerAuthority *adaptive.DeploymentFaultLedgerAuthority, recovering bool, executor *hotstuff.Executor) error {
+func installCertifiedClusterActivationWithPermitAndExecutor(record dmr.ClusterActivationRecord, contexts map[uint64]dmr.LaneSecurityContext, permit dmr.CertifiedInstallPermit, memberMgr *membership.MembershipManager, engines []*mpa.Engine, net *libp2p.P2PNetwork, topic string, hydraMgr *hydra.HydraManager, ledgerAuthority *sea.DeploymentFaultLedgerAuthority, recovering bool, executor *mpa.Executor) error {
 	return installCertifiedClusterActivationWithPermitModeAndExecutor(record, contexts, permit, memberMgr, engines, net, topic, hydraMgr, ledgerAuthority, recovering, true, executor)
 }
 
 // installCertifiedClusterActivationWithPermitMode exposes the compatibility
 // escape hatch only to the _test.go shim.  The production wrapper above always
 // requires a coordinator-issued permit before any consumer mutation.
-func installCertifiedClusterActivationWithPermitMode(record reconfig.ClusterActivationRecord, contexts map[uint64]reconfig.LaneSecurityContext, permit reconfig.CertifiedInstallPermit, memberMgr *membership.MembershipManager, engines []*hotstuff.Engine, net *libp2p.P2PNetwork, topic string, hydraMgr *hydra.HydraManager, ledgerAuthority *adaptive.DeploymentFaultLedgerAuthority, recovering bool, requirePermit bool) error {
+func installCertifiedClusterActivationWithPermitMode(record dmr.ClusterActivationRecord, contexts map[uint64]dmr.LaneSecurityContext, permit dmr.CertifiedInstallPermit, memberMgr *membership.MembershipManager, engines []*mpa.Engine, net *libp2p.P2PNetwork, topic string, hydraMgr *hydra.HydraManager, ledgerAuthority *sea.DeploymentFaultLedgerAuthority, recovering bool, requirePermit bool) error {
 	return installCertifiedClusterActivationWithPermitModeAndExecutor(record, contexts, permit, memberMgr, engines, net, topic, hydraMgr, ledgerAuthority, recovering, requirePermit, nil)
 }
 
 // certifiedActivationCompatibilityAdapter supplies the installer for tests
 // without a permit. Runtime callers set requirePermit and skip this hook.
 var certifiedActivationCompatibilityAdapter func(
-	record reconfig.ClusterActivationRecord,
-	contexts map[uint64]reconfig.LaneSecurityContext,
+	record dmr.ClusterActivationRecord,
+	contexts map[uint64]dmr.LaneSecurityContext,
 	memberMgr *membership.MembershipManager,
-	engines []*hotstuff.Engine,
+	engines []*mpa.Engine,
 	net *libp2p.P2PNetwork,
 	topic string,
 	hydraMgr *hydra.HydraManager,
-	ledgerAuthority *adaptive.DeploymentFaultLedgerAuthority,
+	ledgerAuthority *sea.DeploymentFaultLedgerAuthority,
 	recovering bool,
-	executor *hotstuff.Executor,
+	executor *mpa.Executor,
 ) error
 
-func installCertifiedClusterActivationWithPermitModeAndExecutor(record reconfig.ClusterActivationRecord, contexts map[uint64]reconfig.LaneSecurityContext, permit reconfig.CertifiedInstallPermit, memberMgr *membership.MembershipManager, engines []*hotstuff.Engine, net *libp2p.P2PNetwork, topic string, hydraMgr *hydra.HydraManager, ledgerAuthority *adaptive.DeploymentFaultLedgerAuthority, recovering bool, requirePermit bool, executor *hotstuff.Executor) error {
+func installCertifiedClusterActivationWithPermitModeAndExecutor(record dmr.ClusterActivationRecord, contexts map[uint64]dmr.LaneSecurityContext, permit dmr.CertifiedInstallPermit, memberMgr *membership.MembershipManager, engines []*mpa.Engine, net *libp2p.P2PNetwork, topic string, hydraMgr *hydra.HydraManager, ledgerAuthority *sea.DeploymentFaultLedgerAuthority, recovering bool, requirePermit bool, executor *mpa.Executor) error {
 	return installCertifiedClusterActivationWithRecoveryPermit(record, contexts, permit, memberMgr, engines, net, topic, hydraMgr, ledgerAuthority, recovering, requirePermit, executor, nil)
 }
 
-func installCertifiedClusterActivationWithRecoveryPermit(record reconfig.ClusterActivationRecord, contexts map[uint64]reconfig.LaneSecurityContext, permit reconfig.CertifiedInstallPermit, memberMgr *membership.MembershipManager, engines []*hotstuff.Engine, net *libp2p.P2PNetwork, topic string, hydraMgr *hydra.HydraManager, ledgerAuthority *adaptive.DeploymentFaultLedgerAuthority, recovering bool, requirePermit bool, executor *hotstuff.Executor, startupRecovery hotstuff.StartupApplicationRecoveryPermit) error {
+func installCertifiedClusterActivationWithRecoveryPermit(record dmr.ClusterActivationRecord, contexts map[uint64]dmr.LaneSecurityContext, permit dmr.CertifiedInstallPermit, memberMgr *membership.MembershipManager, engines []*mpa.Engine, net *libp2p.P2PNetwork, topic string, hydraMgr *hydra.HydraManager, ledgerAuthority *sea.DeploymentFaultLedgerAuthority, recovering bool, requirePermit bool, executor *mpa.Executor, startupRecovery mpa.StartupApplicationRecoveryPermit) error {
 	if startupRecovery != nil {
 		if !requirePermit || executor == nil || executor.StartupConfigurationSealed() {
-			return hotstuff.ErrStartupReleasePermitRequired
+			return mpa.ErrStartupReleasePermitRequired
 		}
-		if err := hotstuff.ValidateStartupApplicationRecoveryPermit(startupRecovery, record); err != nil {
+		if err := mpa.ValidateStartupApplicationRecoveryPermit(startupRecovery, record); err != nil {
 			return err
 		}
 		for _, engine := range engines {
 			if engine == nil || !engine.VotingFenced() || engine.StartupConfigurationSealed() {
-				return hotstuff.ErrStartupReleasePermitRequired
+				return mpa.ErrStartupReleasePermitRequired
 			}
 		}
 	}
 	if memberMgr == nil || record.Request.TargetValidatorSet == nil || ledgerAuthority == nil {
-		return errors.New("reconfig: certified cluster installer inputs are incomplete")
+		return errors.New("dmr: certified cluster installer inputs are incomplete")
 	}
 	if !requirePermit {
 		if permit != nil {
-			return errors.New("reconfig: compatibility activation cannot accept a certified install permit")
+			return errors.New("dmr: compatibility activation cannot accept a certified install permit")
 		}
 		if certifiedActivationCompatibilityAdapter == nil {
-			return errors.New("reconfig: certified activation compatibility adapter is unavailable")
+			return errors.New("dmr: certified activation compatibility adapter is unavailable")
 		}
 		return certifiedActivationCompatibilityAdapter(record, contexts, memberMgr, engines, net, topic, hydraMgr, ledgerAuthority, recovering, executor)
 	}
 	if requirePermit || permit != nil {
-		if err := reconfig.ValidateCertifiedInstallPermit(permit, record, recovering); err != nil {
+		if err := dmr.ValidateCertifiedInstallPermit(permit, record, recovering); err != nil {
 			return err
 		}
 	}
 	newValSet := record.Request.TargetValidatorSet.Copy()
-	engineContexts := make(map[uint64]hotstuff.SuccessorSecurityContext, len(contexts))
-	anchors := make(map[uint64]reconfig.LaneActivationRecord, len(record.Lanes))
+	engineContexts := make(map[uint64]mpa.SuccessorSecurityContext, len(contexts))
+	anchors := make(map[uint64]dmr.LaneActivationRecord, len(record.Lanes))
 	for _, laneRecord := range record.Lanes {
 		anchors[laneRecord.Lane] = laneRecord
 	}
 	for lane, context := range contexts {
 		laneRecord, ok := anchors[lane]
 		if !ok {
-			return fmt.Errorf("reconfig: durable activation record lacks lane %d anchor", lane)
+			return fmt.Errorf("dmr: durable activation record lacks lane %d anchor", lane)
 		}
 		if err := laneRecord.Cut.Validate(); err != nil {
-			return fmt.Errorf("reconfig: durable activation record has invalid lane %d cut: %w", lane, err)
+			return fmt.Errorf("dmr: durable activation record has invalid lane %d cut: %w", lane, err)
 		}
-		engineContexts[lane] = hotstuff.SuccessorSecurityContext{
+		engineContexts[lane] = mpa.SuccessorSecurityContext{
 			Domain: context.Domain, Signer: context.Signer, KeyRegistry: context.KeyRegistry,
 			AnchorDigest: append([]byte(nil), laneRecord.ActivationDigest...), AnchorHeight: laneRecord.Cut.CommittedHeight,
 		}
@@ -713,10 +713,10 @@ func installCertifiedClusterActivationWithRecoveryPermit(record reconfig.Cluster
 			installedDomains[lane] = context.Domain
 		}
 		if err := executor.ValidateInstalledDomainsFromCertifiedAuthority(installedDomains); err != nil {
-			return fmt.Errorf("reconfig: executor successor-domain preflight: %w", err)
+			return fmt.Errorf("dmr: executor successor-domain preflight: %w", err)
 		}
 	}
-	barrier, err := hotstuff.BeginValidatorSetInstallation(engines)
+	barrier, err := mpa.BeginValidatorSetInstallation(engines)
 	if err != nil {
 		return err
 	}
@@ -733,7 +733,7 @@ func installCertifiedClusterActivationWithRecoveryPermit(record reconfig.Cluster
 		return err
 	}
 	if err := memberMgr.ValidateValidatorSetFromTransitions(newValSet, record.Request.EpochTransitions); err != nil {
-		return fmt.Errorf("reconfig: membership preflight: %w", err)
+		return fmt.Errorf("dmr: membership preflight: %w", err)
 	}
 	targetConfig := &types.Configuration{ID: newValSet.Epoch, Validators: make(map[uint64]*types.Validator, len(newValSet.Validators)), QuorumSize: newValSet.QuorumSize}
 	for id, validator := range newValSet.Validators {
@@ -770,7 +770,7 @@ func installCertifiedClusterActivationWithRecoveryPermit(record reconfig.Cluster
 			_ = net.PublishReconfig(topic, payload)
 		}
 	}
-	// Apply the all-lane HotStuff view last.  The barrier has already performed
+	// Apply the all-lane MPA view last.  The barrier has already performed
 	// non-mutating checks for every consumer, and its certified apply path stages
 	// successor registries on private clones before publishing any engine
 	// pointer.  Thus a failure before this point leaves every voting view old;
@@ -791,7 +791,7 @@ func installCertifiedClusterActivationWithRecoveryPermit(record reconfig.Cluster
 	for lane, engineContext := range engineContexts {
 		context, ok := contexts[lane]
 		if !ok || engineContext.KeyRegistry == nil {
-			return fmt.Errorf("reconfig: activated lane %d has no coordinator context", lane)
+			return fmt.Errorf("dmr: activated lane %d has no coordinator context", lane)
 		}
 		context.KeyRegistry = engineContext.KeyRegistry
 		contexts[lane] = context
@@ -802,7 +802,7 @@ func installCertifiedClusterActivationWithRecoveryPermit(record reconfig.Cluster
 			installedDomains[lane] = context.Domain
 		}
 		if err := executor.SetInstalledDomainsFromCertifiedAuthorityWithPermit(installedDomains, record, permit, recovering); err != nil {
-			return fmt.Errorf("reconfig: executor successor-domain publish: %w", err)
+			return fmt.Errorf("dmr: executor successor-domain publish: %w", err)
 		}
 	}
 	if startupRecovery == nil {
@@ -818,16 +818,16 @@ func installCertifiedClusterActivationWithRecoveryPermit(record reconfig.Cluster
 
 func decodeCommittedVRFPublicKeys(valSet *types.ValidatorSet) (map[uint64]kyber.Point, error) {
 	if valSet == nil {
-		return nil, errors.New("reconfig: successor validator set is nil")
+		return nil, errors.New("dmr: successor validator set is nil")
 	}
 	decoded := make(map[uint64]kyber.Point, len(valSet.Validators))
 	for identityID, validator := range valSet.Validators {
 		if validator == nil || !validator.IsActive || len(validator.VRFPublicKey) == 0 {
 			continue
 		}
-		publicKey, err := hotstuff.DecodeVRFPublicKey(validator.VRFPublicKey)
+		publicKey, err := mpa.DecodeVRFPublicKey(validator.VRFPublicKey)
 		if err != nil {
-			return nil, fmt.Errorf("reconfig: invalid committed VRF public key for identity %d: %w", identityID, err)
+			return nil, fmt.Errorf("dmr: invalid committed VRF public key for identity %d: %w", identityID, err)
 		}
 		decoded[identityID] = publicKey
 	}

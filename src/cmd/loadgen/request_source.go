@@ -10,7 +10,7 @@ import (
 	"io"
 	"os"
 
-	"evolvbft/evolvbft/consensus/hotstuff"
+	"evolvbft/evolvbft/consensus/mpa"
 )
 
 // Prepared requests are canonical signed ReferenceEntry JSON objects, one per
@@ -46,7 +46,7 @@ func (s *originalRequestSource) next() ([]byte, error) {
 	if len(raw) > maxPreparedRequestBytes {
 		return nil, fmt.Errorf("prepared request exceeds 128 KiB original input limit")
 	}
-	if _, err := hotstuff.DecodeReferenceEntry(raw); err != nil {
+	if _, err := mpa.DecodeReferenceEntry(raw); err != nil {
 		return nil, fmt.Errorf("prepared request line %d is not an original canonical reference entry: %w", s.rows+1, err)
 	}
 	s.rows++

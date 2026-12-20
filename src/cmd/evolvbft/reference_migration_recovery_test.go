@@ -17,9 +17,9 @@ import (
 	"testing"
 	"time"
 
+	"evolvbft/evolvbft/consensus/dmr"
 	"evolvbft/evolvbft/consensus/gbc"
-	"evolvbft/evolvbft/consensus/hotstuff"
-	"evolvbft/evolvbft/consensus/reconfig"
+	"evolvbft/evolvbft/consensus/mpa"
 	ebcrypto "evolvbft/evolvbft/crypto"
 	"evolvbft/evolvbft/storage"
 	"evolvbft/evolvbft/types"
@@ -27,21 +27,21 @@ import (
 
 // Business entries use their own signed domain; consensus blocks have the
 // actual installed consensus domain. Both pass through the real executor.
-func referenceMigrationEffectBlocks(t *testing.T, f runtimeReferenceSnapshotFixture, app *hotstuff.FileDurableApplication, domain types.SigningDomain, rank uint64) []*types.Block {
+func referenceMigrationEffectBlocks(t *testing.T, f runtimeReferenceSnapshotFixture, app *mpa.FileDurableApplication, domain types.SigningDomain, rank uint64) []*types.Block {
 	t.Helper()
 	state, err := app.ReferenceStateSnapshot()
 	if err != nil {
 		t.Fatal(err)
 	}
 	lineage := state.Current[0]
-	open := hotstuff.ReferenceOpen{Subject: hotstuff.ReferenceSubject{Domain: domain.ConfigID + 8, Group: lineage.Group, Device: lineage.Device, Generation: lineage.Generation, Credential: lineage.Credential}, Ordinal: lineage.Ordinal, Purpose: "payload", Payload: []byte("joint migration business"), Selector: hotstuff.ReferencePayloadDigest([]byte("all-current-v1")), Cursor: state.Cursor, Root: state.Root, Deadline: 10}
-	open.PayloadDigest = hotstuff.ReferencePayloadDigest(open.Payload)
-	open.Challenge = hotstuff.ReferenceOpenChallenge(open)
-	value := hotstuff.ReferenceValue{Bytes: []byte{1}, PayloadDigest: open.PayloadDigest, Observer: 5}
-	entries := []hotstuff.ReferenceEntry{{Version: 1, Kind: "open", Open: &open}, {Version: 1, Kind: "resolve", Open: &open, Value: &value}}
+	open := mpa.ReferenceOpen{Subject: mpa.ReferenceSubject{Domain: domain.ConfigID + 8, Group: lineage.Group, Device: lineage.Device, Generation: lineage.Generation, Credential: lineage.Credential}, Ordinal: lineage.Ordinal, Purpose: "payload", Payload: []byte("joint migration business"), Selector: mpa.ReferencePayloadDigest([]byte("all-current-v1")), Cursor: state.Cursor, Root: state.Root, Deadline: 10}
+	open.PayloadDigest = mpa.ReferencePayloadDigest(open.Payload)
+	open.Challenge = mpa.ReferenceOpenChallenge(open)
+	value := mpa.ReferenceValue{Bytes: []byte{1}, PayloadDigest: open.PayloadDigest, Observer: 5}
+	entries := []mpa.ReferenceEntry{{Version: 1, Kind: "open", Open: &open}, {Version: 1, Kind: "resolve", Open: &open, Value: &value}}
 	var blocks []*types.Block
 	for index, entry := range entries {
-		signing, err := hotstuff.ReferenceSigningBytes(entry)
+		signing, err := mpa.ReferenceSigningBytes(entry)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -50,7 +50,7 @@ func referenceMigrationEffectBlocks(t *testing.T, f runtimeReferenceSnapshotFixt
 		} else {
 			entry.Value.Signature = ed25519.Sign(f.actor, signing)
 		}
-		raw, err := hotstuff.EncodeReferenceEntry(entry)
+		raw, err := mpa.EncodeReferenceEntry(entry)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -62,7 +62,7 @@ func referenceMigrationEffectBlocks(t *testing.T, f runtimeReferenceSnapshotFixt
 	return blocks
 }
 
-func referenceMigrationRequest(t *testing.T, block *types.Block, old *types.ValidatorSet, leave uint64, private ed25519.PrivateKey) reconfig.ActivationRequest {
+func referenceMigrationRequest(t *testing.T, block *types.Block, old *types.ValidatorSet, leave uint64, private ed25519.PrivateKey) dmr.ActivationRequest {
 	t.Helper()
 	intent := types.ReconfigData{Type: types.ReconfigLeave, NodeID: leave, PublicKey: old.Validators[leave].PublicKey, Epoch: old.Epoch, TargetEpoch: old.Epoch + 1}
 	intent.Sign(private)
@@ -88,19 +88,19 @@ func referenceMigrationRequest(t *testing.T, block *types.Block, old *types.Vali
 	sort.Slice(oldMembers, func(i, j int) bool { return oldMembers[i] < oldMembers[j] })
 	sort.Slice(newMembers, func(i, j int) bool { return newMembers[i] < newMembers[j] })
 	transition := &types.EpochTransition{OldEpoch: old.Epoch, NewEpoch: target.Epoch, ActivationHeight: block.Height, ActivationRank: uint64(block.Rank), QuorumSize: target.QuorumSize, ConfigHash: target.Hash(), Added: []uint64{}, Removed: []uint64{leave}}
-	return reconfig.ActivationRequest{CommittedBlockHash: block.Hash, ActivationRank: uint64(block.Rank), ActivationHeight: block.Height, TransitionVersion: target.Epoch, OldConfigID: old.Epoch, NewConfigID: target.Epoch, Lanes: []uint64{0}, OldMembers: oldMembers, NewMembers: newMembers, TargetValidatorSet: target, EpochTransitions: []*types.EpochTransition{transition}}
+	return dmr.ActivationRequest{CommittedBlockHash: block.Hash, ActivationRank: uint64(block.Rank), ActivationHeight: block.Height, TransitionVersion: target.Epoch, OldConfigID: old.Epoch, NewConfigID: target.Epoch, Lanes: []uint64{0}, OldMembers: oldMembers, NewMembers: newMembers, TargetValidatorSet: target, EpochTransitions: []*types.EpochTransition{transition}}
 }
 
 // referenceMigrationConfig exercises runtime installation and recovery with
 // signed decision, bridge and handoff inputs. A stub validates the committee
 // in place of a networked committee decision.
-func referenceMigrationConfig(t *testing.T, fixture certifiedInstallerFixture, base reconfig.CertifiedActivationCoordinatorConfig, f runtimeReferenceSnapshotFixture, app *hotstuff.FileDurableApplication, request reconfig.ActivationRequest, oldKeys, newKeys map[uint64]ed25519.PrivateKey, source, destination string, observations ...referenceMigrationObservation) reconfig.CertifiedActivationCoordinatorConfig {
+func referenceMigrationConfig(t *testing.T, fixture certifiedInstallerFixture, base dmr.CertifiedActivationCoordinatorConfig, f runtimeReferenceSnapshotFixture, app *mpa.FileDurableApplication, request dmr.ActivationRequest, oldKeys, newKeys map[uint64]ed25519.PrivateKey, source, destination string, observations ...referenceMigrationObservation) dmr.CertifiedActivationCoordinatorConfig {
 	t.Helper()
 	oldDomain := types.SigningDomain{DeploymentVersion: base.DeploymentVersion, ConfigID: request.OldConfigID, Epoch: request.OldConfigID}
 	newDomain := oldDomain
 	newDomain.ConfigID, newDomain.Epoch = request.NewConfigID, request.NewConfigID
-	tx := reconfig.Transition{Version: request.TransitionVersion, OldConfigID: request.OldConfigID, NewConfigID: request.NewConfigID, OldMembers: request.OldMembers, NewMembers: request.NewMembers}
-	digest := reconfig.CanonicalTransitionDigest(tx)
+	tx := dmr.Transition{Version: request.TransitionVersion, OldConfigID: request.OldConfigID, NewConfigID: request.NewConfigID, OldMembers: request.OldMembers, NewMembers: request.NewMembers}
+	digest := dmr.CanonicalTransitionDigest(tx)
 	oldQuorum, newQuorum := len(request.OldMembers)-1, len(request.NewMembers)-1
 	var carryOver []uint64
 	for _, id := range request.OldMembers[:oldQuorum] {
@@ -115,12 +115,12 @@ func referenceMigrationConfig(t *testing.T, fixture certifiedInstallerFixture, b
 	if err != nil {
 		t.Fatal(err)
 	}
-	snapshot, err := app.ExportReferenceStateSnapshot(reconfig.StateSnapshot{TransitionVersion: request.TransitionVersion, OldConfigID: request.OldConfigID, NewConfigID: request.NewConfigID, CommittedHeight: request.ActivationHeight, CommittedBlockHash: request.CommittedBlockHash, TransitionDigest: digest[:], PredecessorPrefixDigest: before.PrefixDigest[:], RequestID: installerFixtureDigest(fmt.Sprintf("joint-request/%d", request.NewConfigID)), SnapshotEnd: request.ActivationHeight, OldDomain: oldDomain, NewDomain: newDomain}, f.configurations[request.NewConfigID])
+	snapshot, err := app.ExportReferenceStateSnapshot(dmr.StateSnapshot{TransitionVersion: request.TransitionVersion, OldConfigID: request.OldConfigID, NewConfigID: request.NewConfigID, CommittedHeight: request.ActivationHeight, CommittedBlockHash: request.CommittedBlockHash, TransitionDigest: digest[:], PredecessorPrefixDigest: before.PrefixDigest[:], RequestID: installerFixtureDigest(fmt.Sprintf("joint-request/%d", request.NewConfigID)), SnapshotEnd: request.ActivationHeight, OldDomain: oldDomain, NewDomain: newDomain}, f.configurations[request.NewConfigID])
 	if err != nil {
 		t.Fatal(err)
 	}
-	snapshotDigest := reconfig.StateSnapshotDigest(snapshot)
-	name, err := reconfig.StateSnapshotFilename(snapshotDigest[:])
+	snapshotDigest := dmr.StateSnapshotDigest(snapshot)
+	name, err := dmr.StateSnapshotFilename(snapshotDigest[:])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,33 +133,33 @@ func referenceMigrationConfig(t *testing.T, fixture certifiedInstallerFixture, b
 	}
 	certificates := installerStateSyncCertificates(t, tx, oldQC, newDomain, request.CommittedBlockHash, snapshot.StateRoot, snapshotDigest[:], snapshot.PredecessorPrefixDigest, snapshot.RequestID, oldKeys, newKeys, request.OldMembers[:oldQuorum])
 	closing := installerDecisionCertificateDigest(oldQC)
-	cut := reconfig.CertifiedLaneCut{Lane: 0, CommittedHeight: request.ActivationHeight, CommittedBlockHash: request.CommittedBlockHash, OldDomain: oldDomain, NewDomain: newDomain, ClosingCertificateDigest: closing[:], StateRoot: snapshot.StateRoot, SnapshotDigest: snapshotDigest[:], SnapshotEnd: request.ActivationHeight, PredecessorPrefixDigest: snapshot.PredecessorPrefixDigest, RequestID: snapshot.RequestID}
-	budget := reconfig.CertifiedFaultBudget{Value: 1, Version: request.NewConfigID}
+	cut := dmr.CertifiedLaneCut{Lane: 0, CommittedHeight: request.ActivationHeight, CommittedBlockHash: request.CommittedBlockHash, OldDomain: oldDomain, NewDomain: newDomain, ClosingCertificateDigest: closing[:], StateRoot: snapshot.StateRoot, SnapshotDigest: snapshotDigest[:], SnapshotEnd: request.ActivationHeight, PredecessorPrefixDigest: snapshot.PredecessorPrefixDigest, RequestID: snapshot.RequestID}
+	budget := dmr.CertifiedFaultBudget{Value: 1, Version: request.NewConfigID}
 	state, err := fixture.ledgerAuthority.BuildSuccessorState(request, budget, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	payload, err := reconfig.CanonicalMembershipTransitionBytes(request, state, []reconfig.CertifiedLaneCut{cut})
+	payload, err := dmr.CanonicalMembershipTransitionBytes(request, state, []dmr.CertifiedLaneCut{cut})
 	if err != nil {
 		t.Fatal(err)
 	}
 	payloadDigest := sha256.Sum256(payload)
 	gbcDigest := installerFixtureDigest(fmt.Sprintf("joint-coordination/%d", request.NewConfigID))
-	anchor := reconfig.GBCCommitCertificate{DeploymentVersion: base.DeploymentVersion, Epoch: 1, CommitteeVersion: 1, MetadataHeight: request.NewConfigID - 1, EntryType: reconfig.GBCEntryTypeMembership, Payload: payload, PayloadDigest: payloadDigest[:], ConfigID: request.NewConfigID, Lane: reconfig.GBCLane, Digest: gbcDigest, Signers: []uint64{100, 101, 102}, Quorum: 3}
+	anchor := dmr.GBCCommitCertificate{DeploymentVersion: base.DeploymentVersion, Epoch: 1, CommitteeVersion: 1, MetadataHeight: request.NewConfigID - 1, EntryType: dmr.GBCEntryTypeMembership, Payload: payload, PayloadDigest: payloadDigest[:], ConfigID: request.NewConfigID, Lane: dmr.GBCLane, Digest: gbcDigest, Signers: []uint64{100, 101, 102}, Quorum: 3}
 	keys := installerEpochKeyCertificates(t, oldDomain, newDomain, certificates, digest[:], gbcDigest, installerConsensusKeyProfiles(request.TargetValidatorSet.Validators, newKeys), newKeys, fixture.authorityPrivate)
-	evidence := reconfig.ActivationEvidenceBundle{Budget: budget, AuthorityState: state, Lanes: []reconfig.LaneActivationEvidence{{Lane: 0, OldDecisionQC: oldQC, Preparation: reconfig.Preparation{StateSyncCertificates: certificates, Bridge: reconfig.BridgeCertificate{TransitionVersion: tx.Version, OldConfigID: tx.OldConfigID, NewConfigID: tx.NewConfigID, TransitionDigest: digest[:], LockDigest: oldQC.Digest, OldDecisionQC: oldQC, NewPrepareQC: newQC, CarryOverSigners: carryOver, OldQuorum: oldQuorum, NewQuorum: newQuorum}}, EpochKeyCertificates: keys}}}
+	evidence := dmr.ActivationEvidenceBundle{Budget: budget, AuthorityState: state, Lanes: []dmr.LaneActivationEvidence{{Lane: 0, OldDecisionQC: oldQC, Preparation: dmr.Preparation{StateSyncCertificates: certificates, Bridge: dmr.BridgeCertificate{TransitionVersion: tx.Version, OldConfigID: tx.OldConfigID, NewConfigID: tx.NewConfigID, TransitionDigest: digest[:], LockDigest: oldQC.Digest, OldDecisionQC: oldQC, NewPrepareQC: newQC, CarryOverSigners: carryOver, OldQuorum: oldQuorum, NewQuorum: newQuorum}}, EpochKeyCertificates: keys}}}
 	requestDigest := installerActivationRequestDigest(request)
 	evidence.RequestDigest = requestDigest[:]
 	config := base
-	config.EvidenceProvider = reconfig.ActivationEvidenceProviderFunc(func(actual reconfig.ActivationRequest) (reconfig.ActivationEvidenceBundle, error) {
+	config.EvidenceProvider = dmr.ActivationEvidenceProviderFunc(func(actual dmr.ActivationRequest) (dmr.ActivationEvidenceBundle, error) {
 		if installerActivationRequestDigest(actual) != requestDigest {
-			return reconfig.ActivationEvidenceBundle{}, errors.New("changed original joint request")
+			return dmr.ActivationEvidenceBundle{}, errors.New("changed original joint request")
 		}
 		return evidence, nil
 	})
-	config.Anchor = reconfig.TransitionAnchorFunc(func(actual []byte, id uint64) (reconfig.GBCCommitCertificate, error) {
+	config.Anchor = dmr.TransitionAnchorFunc(func(actual []byte, id uint64) (dmr.GBCCommitCertificate, error) {
 		if id != request.NewConfigID || !bytes.Equal(actual, payload) {
-			return reconfig.GBCCommitCertificate{}, errors.New("changed original joint anchor")
+			return dmr.GBCCommitCertificate{}, errors.New("changed original joint anchor")
 		}
 		return anchor, nil
 	})
@@ -182,8 +182,8 @@ func referenceMigrationConfig(t *testing.T, fixture certifiedInstallerFixture, b
 		}
 		return signer, nil
 	})
-	config.HandoffAuthority = reconfig.HandoffFenceAuthorityFunc(func(statement types.HandoffFenceStatement, members []uint64, quorum int, registry *ebcrypto.KeyRegistry) (reconfig.HandoffFenceCertificate, error) {
-		result := reconfig.HandoffFenceCertificate{Statement: statement, Quorum: quorum}
+	config.HandoffAuthority = dmr.HandoffFenceAuthorityFunc(func(statement types.HandoffFenceStatement, members []uint64, quorum int, registry *ebcrypto.KeyRegistry) (dmr.HandoffFenceCertificate, error) {
+		result := dmr.HandoffFenceCertificate{Statement: statement, Quorum: quorum}
 		for _, id := range members[:quorum] {
 			signer, err := ebcrypto.NewEd25519ConsensusSigner(id, statement.OldDomain, oldKeys[id])
 			if err != nil {
@@ -195,16 +195,16 @@ func referenceMigrationConfig(t *testing.T, fixture certifiedInstallerFixture, b
 			}
 			result.Signatures = append(result.Signatures, share)
 		}
-		if !reconfig.VerifyHandoffFenceCertificate(registry, result, members, quorum) {
+		if !dmr.VerifyHandoffFenceCertificate(registry, result, members, quorum) {
 			return result, errors.New("joint handoff failed")
 		}
 		return result, nil
 	})
-	var snapshotApplication reconfig.StateSnapshotApplication = app
+	var snapshotApplication dmr.StateSnapshotApplication = app
 	if len(observations) > 0 && observations[0].application != nil {
 		snapshotApplication = observations[0].application
 	}
-	manager, err := reconfig.NewFileStateSnapshotManager(reconfig.FileStateSnapshotManagerConfig{LocalIdentity: 1, SourceDirectory: source, StateDirectory: destination, SignerProvider: config.SignerProvider, Application: snapshotApplication})
+	manager, err := dmr.NewFileStateSnapshotManager(dmr.FileStateSnapshotManagerConfig{LocalIdentity: 1, SourceDirectory: source, StateDirectory: destination, SignerProvider: config.SignerProvider, Application: snapshotApplication})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -274,11 +274,11 @@ func (e *referenceActivationCutEvents) precedes(t *testing.T, first, second stri
 }
 
 type referenceActivationCutStore struct {
-	hotstuff.ReceiptStore
-	after func(hotstuff.ExecutorReceipt)
+	mpa.ReceiptStore
+	after func(mpa.ExecutorReceipt)
 }
 
-func (s referenceActivationCutStore) AppendReceipt(receipt hotstuff.ExecutorReceipt) error {
+func (s referenceActivationCutStore) AppendReceipt(receipt mpa.ExecutorReceipt) error {
 	if err := s.ReceiptStore.AppendReceipt(receipt); err != nil {
 		return err
 	}
@@ -289,12 +289,12 @@ func (s referenceActivationCutStore) AppendReceipt(receipt hotstuff.ExecutorRece
 }
 
 type referenceActivationCutSnapshot struct {
-	*hotstuff.FileDurableApplication
-	after func(reconfig.StateSnapshot) error
+	*mpa.FileDurableApplication
+	after func(dmr.StateSnapshot) error
 }
 
 type referenceMigrationObservation struct {
-	application reconfig.StateSnapshotApplication
+	application dmr.StateSnapshotApplication
 	afterSign   func(types.SigningPurpose, []byte, types.DomainSignature)
 }
 
@@ -311,7 +311,7 @@ func (s referenceMigrationObservedSigner) Sign(purpose types.SigningPurpose, pay
 	return signature, err
 }
 
-func (a referenceActivationCutSnapshot) InstallStateSnapshot(snapshot reconfig.StateSnapshot) error {
+func (a referenceActivationCutSnapshot) InstallStateSnapshot(snapshot dmr.StateSnapshot) error {
 	if err := a.FileDurableApplication.InstallStateSnapshot(snapshot); err != nil {
 		return err
 	}
@@ -324,20 +324,20 @@ func (a referenceActivationCutSnapshot) InstallStateSnapshot(snapshot reconfig.S
 type referenceActivationCutFixture struct {
 	fixture     certifiedInstallerFixture
 	business    runtimeReferenceSnapshotFixture
-	app         *hotstuff.FileDurableApplication
-	executor    *hotstuff.Executor
-	base        reconfig.CertifiedActivationCoordinatorConfig
+	app         *mpa.FileDurableApplication
+	executor    *mpa.Executor
+	base        dmr.CertifiedActivationCoordinatorConfig
 	initial     *types.ValidatorSet
 	domain      types.SigningDomain
 	blocks      []*types.Block
-	request     reconfig.ActivationRequest
+	request     dmr.ActivationRequest
 	source      string
 	destination string
 	receiptPath string
-	journal     *reconfig.FileCertifiedTransitionJournal
+	journal     *dmr.FileCertifiedTransitionJournal
 }
 
-func newReferenceActivationCutFixture(t *testing.T, events *referenceActivationCutEvents, afterReceipt func(hotstuff.ExecutorReceipt), afterSnapshot func(reconfig.StateSnapshot) error, failure string) *referenceActivationCutFixture {
+func newReferenceActivationCutFixture(t *testing.T, events *referenceActivationCutEvents, afterReceipt func(mpa.ExecutorReceipt), afterSnapshot func(dmr.StateSnapshot) error, failure string) *referenceActivationCutFixture {
 	t.Helper()
 	f := &referenceActivationCutFixture{fixture: newCertifiedInstallerFixtureWithReserve(t, true, true), business: newRuntimeReferenceSnapshotFixture(t), source: t.TempDir(), destination: t.TempDir()}
 	f.initial = f.fixture.engines[0].GetCurrentValidatorSet()
@@ -362,20 +362,20 @@ func newReferenceActivationCutFixture(t *testing.T, events *referenceActivationC
 	}
 	root := t.TempDir()
 	f.receiptPath = filepath.Join(root, "executor.wal")
-	store, err := hotstuff.NewFileReceiptStore(f.receiptPath)
+	store, err := mpa.NewFileReceiptStore(f.receiptPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.base.Store, err = reconfig.NewFileClusterActivationStore(filepath.Join(root, "activation.jsonl"))
+	f.base.Store, err = dmr.NewFileClusterActivationStore(filepath.Join(root, "activation.jsonl"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.journal, err = reconfig.NewFileCertifiedTransitionJournal(filepath.Join(root, "transition.jsonl"))
+	f.journal, err = dmr.NewFileCertifiedTransitionJournal(filepath.Join(root, "transition.jsonl"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	f.base.RequireCertifiedTransitionJournal = true
-	f.base.TransitionJournalsByLane = map[uint64]reconfig.CertifiedTransitionJournal{0: f.journal}
+	f.base.TransitionJournalsByLane = map[uint64]dmr.CertifiedTransitionJournal{0: f.journal}
 	installation := func(block *types.Block, rank uint64, target *types.ValidatorSet, transitions []*types.EpochTransition) error {
 		if rank != 3 || !bytes.Equal(block.Hash, f.request.CommittedBlockHash) || !bytes.Equal(target.Hash(), f.request.TargetValidatorSet.Hash()) {
 			return errors.New("activation cut changed the original ordered task")
@@ -390,7 +390,7 @@ func newReferenceActivationCutFixture(t *testing.T, events *referenceActivationC
 		if failure == "fence" {
 			original := f.base.HandoffAuthority
 			var injected sync.Once
-			f.base.HandoffAuthority = reconfig.HandoffFenceAuthorityFunc(func(statement types.HandoffFenceStatement, members []uint64, quorum int, registry *ebcrypto.KeyRegistry) (reconfig.HandoffFenceCertificate, error) {
+			f.base.HandoffAuthority = dmr.HandoffFenceAuthorityFunc(func(statement types.HandoffFenceStatement, members []uint64, quorum int, registry *ebcrypto.KeyRegistry) (dmr.HandoffFenceCertificate, error) {
 				certificate, err := original.Certify(statement, members, quorum, registry)
 				if err == nil {
 					injected.Do(func() {
@@ -401,20 +401,20 @@ func newReferenceActivationCutFixture(t *testing.T, events *referenceActivationC
 				return certificate, err
 			})
 		}
-		coordinator, err := reconfig.NewCertifiedActivationCoordinator(f.base)
+		coordinator, err := dmr.NewCertifiedActivationCoordinator(f.base)
 		if err != nil {
 			return err
 		}
 		return coordinator.AuthorizeAndInstall(f.request)
 	}
-	f.executor, err = hotstuff.NewProductionExecutor(f.initial, referenceActivationCutStore{ReceiptStore: store, after: afterReceipt}, f.app, installation)
+	f.executor, err = mpa.NewProductionExecutor(f.initial, referenceActivationCutStore{ReceiptStore: store, after: afterReceipt}, f.app, installation)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := f.executor.SetReconfigAuthorizer(func(intent *types.ReconfigData) bool { return intent.Type == types.ReconfigLeave && intent.NodeID == 6 }); err != nil {
 		t.Fatal(err)
 	}
-	f.base.CertifiedInstaller = reconfig.CertifiedClusterActivationInstallerFunc(func(record reconfig.ClusterActivationRecord, contexts map[uint64]reconfig.LaneSecurityContext, permit reconfig.CertifiedInstallPermit, recovering bool) error {
+	f.base.CertifiedInstaller = dmr.CertifiedClusterActivationInstallerFunc(func(record dmr.ClusterActivationRecord, contexts map[uint64]dmr.LaneSecurityContext, permit dmr.CertifiedInstallPermit, recovering bool) error {
 		if err := installCertifiedClusterActivationWithPermitAndExecutor(record, contexts, permit, f.fixture.membership, f.fixture.engines, nil, "", nil, f.fixture.ledgerAuthority, recovering, f.executor); err != nil {
 			return err
 		}
@@ -460,17 +460,17 @@ func TestReferenceBusinessActivationCutSerialized(t *testing.T) {
 			adoptReady, adoptRelease := make(chan struct{}), make(chan struct{})
 			var oldOnce, adoptOnce, releaseOld, releaseAdopt sync.Once
 			t.Cleanup(func() { releaseOld.Do(func() { close(oldRelease) }); releaseAdopt.Do(func() { close(adoptRelease) }) })
-			f := newReferenceActivationCutFixture(t, events, func(receipt hotstuff.ExecutorReceipt) {
-				if receipt.Rank == 2 && receipt.Status == hotstuff.ReceiptPrepared && !receipt.ExecutionApplied {
+			f := newReferenceActivationCutFixture(t, events, func(receipt mpa.ExecutorReceipt) {
+				if receipt.Rank == 2 && receipt.Status == mpa.ReceiptPrepared && !receipt.ExecutionApplied {
 					oldOnce.Do(func() { close(oldReady); <-oldRelease })
 				}
 				if receipt.Rank == 2 && receipt.ExecutionApplied {
 					events.add("old-effect-durable")
 				}
-				if receipt.Rank == 4 && receipt.Status == hotstuff.ReceiptPrepared {
+				if receipt.Rank == 4 && receipt.Status == mpa.ReceiptPrepared {
 					events.add("new-task-admitted")
 				}
-			}, func(snapshot reconfig.StateSnapshot) error {
+			}, func(snapshot dmr.StateSnapshot) error {
 				adoptOnce.Do(func() { events.add("snapshot-adopt"); close(adoptReady); <-adoptRelease })
 				return nil
 			}, "")
@@ -508,7 +508,7 @@ func TestReferenceBusinessActivationCutSerialized(t *testing.T) {
 			}
 			queuedErr := referenceActivationCutResult(t, queuedDone)
 			if queuedConfiguration == 1 {
-				if !errors.Is(queuedErr, hotstuff.ErrOrderedBlockOutsideInstalledDomain) {
+				if !errors.Is(queuedErr, mpa.ErrOrderedBlockOutsideInstalledDomain) {
 					t.Fatal("old queued task crossed the adopted successor", queuedErr)
 				}
 				queuedDomain.ConfigID, queuedDomain.Epoch = 2, 2
@@ -543,7 +543,7 @@ func TestReferenceBusinessActivationCutFailureFencesEffects(t *testing.T) {
 		t.Run(failure, func(t *testing.T) {
 			events := &referenceActivationCutEvents{}
 			installs := 0
-			f := newReferenceActivationCutFixture(t, events, nil, func(snapshot reconfig.StateSnapshot) error {
+			f := newReferenceActivationCutFixture(t, events, nil, func(snapshot dmr.StateSnapshot) error {
 				installs++
 				if failure == "adoption" && installs == 2 {
 					return errors.New("injected interruption after adoption before old fence")
@@ -555,11 +555,11 @@ func TestReferenceBusinessActivationCutFailureFencesEffects(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if _, err := f.executor.ApplyOrderedBlock(f.blocks[2], 3); err == nil || reconfig.Classify(err) != reconfig.RecoveryRequired || !f.executor.RecoveryFenced() {
+			if _, err := f.executor.ApplyOrderedBlock(f.blocks[2], 3); err == nil || dmr.Classify(err) != dmr.RecoveryRequired || !f.executor.RecoveryFenced() {
 				t.Fatal("post-effect interruption did not retain the executor fence", err)
 			}
 			pending, found := f.executor.ReceiptForRank(3)
-			if !found || pending.Status != hotstuff.ReceiptPrepared || !pending.ExecutionApplied || len(pending.ApplicationReceiptDigest) == 0 {
+			if !found || pending.Status != mpa.ReceiptPrepared || !pending.ExecutionApplied || len(pending.ApplicationReceiptDigest) == 0 {
 				t.Fatal("interruption lost the actual application completion")
 			}
 			before, err := f.app.RecoverySnapshotV1()
@@ -567,10 +567,10 @@ func TestReferenceBusinessActivationCutFailureFencesEffects(t *testing.T) {
 				t.Fatal(err)
 			}
 			tail := referenceMigrationEffectBlocks(t, f.business, f.app, f.domain, 4)
-			if _, err := f.executor.ApplyOrderedBlock(tail[0], 4); !errors.Is(err, hotstuff.ErrExecutorRecoveryFence) {
+			if _, err := f.executor.ApplyOrderedBlock(tail[0], 4); !errors.Is(err, mpa.ErrExecutorRecoveryFence) {
 				t.Fatal("old business reopened after post-effect failure", err)
 			}
-			if _, err := f.executor.ApplyOrderedBlock(f.blocks[2], 3); !errors.Is(err, hotstuff.ErrExecutorRecoveryFence) {
+			if _, err := f.executor.ApplyOrderedBlock(f.blocks[2], 3); !errors.Is(err, mpa.ErrExecutorRecoveryFence) {
 				t.Fatal("ordinary retry bypassed authenticated recovery", err)
 			}
 			after, err := f.app.RecoverySnapshotV1()
@@ -581,18 +581,18 @@ func TestReferenceBusinessActivationCutFailureFencesEffects(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			store, err := hotstuff.NewFileReceiptStore(f.receiptPath)
+			store, err := mpa.NewFileReceiptStore(f.receiptPath)
 			if err != nil {
 				t.Fatal(err)
 			}
-			restarted := hotstuff.NewExecutorWithReceiptStore(f.initial, store)
+			restarted := mpa.NewExecutorWithReceiptStore(f.initial, store)
 			if err := restarted.SetDurableApplication(reopened); err != nil {
 				t.Fatal(err)
 			}
 			if !restarted.RecoveryFenced() {
 				t.Fatal("restart released the unfinished original installation")
 			}
-			expected := hotstuff.ApplicationReceipt{FormatVersion: hotstuff.ApplicationReceiptFormatVersion, Rank: 3, BlockHeight: f.blocks[2].Height, BlockHash: f.blocks[2].Hash, Status: hotstuff.ApplicationReceiptApplied, PreStateRoot: pending.PreStateRoot, PostStateRoot: pending.PostStateRoot, ReceiptDigest: pending.ApplicationReceiptDigest}
+			expected := mpa.ApplicationReceipt{FormatVersion: mpa.ApplicationReceiptFormatVersion, Rank: 3, BlockHeight: f.blocks[2].Height, BlockHash: f.blocks[2].Hash, Status: mpa.ApplicationReceiptApplied, PreStateRoot: pending.PreStateRoot, PostStateRoot: pending.PostStateRoot, ReceiptDigest: pending.ApplicationReceiptDigest}
 			actual, err := reopened.Recover(expected)
 			if err != nil || !bytes.Equal(actual.ReceiptDigest, pending.ApplicationReceiptDigest) {
 				t.Fatal("restart did not recover the exact actual completion", err)
@@ -607,7 +607,7 @@ func TestReferenceBusinessActivationCutFailureFencesEffects(t *testing.T) {
 				engine.FenceVoting()
 			}
 			f.app, f.executor = reopened, restarted
-			manager, err := reconfig.NewFileStateSnapshotManager(reconfig.FileStateSnapshotManagerConfig{LocalIdentity: 1, SourceDirectory: f.source, StateDirectory: f.destination, SignerProvider: f.base.SignerProvider, Application: reopened})
+			manager, err := dmr.NewFileStateSnapshotManager(dmr.FileStateSnapshotManagerConfig{LocalIdentity: 1, SourceDirectory: f.source, StateDirectory: f.destination, SignerProvider: f.base.SignerProvider, Application: reopened})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -615,23 +615,23 @@ func TestReferenceBusinessActivationCutFailureFencesEffects(t *testing.T) {
 			gate := &runtimeStartupApplicationRecoveryGate{}
 			releases := 0
 			f.base.UnfenceWithError = func() error { releases++; return errors.New("startup voting release is separate") }
-			f.base.CertifiedInstaller = reconfig.CertifiedClusterActivationInstallerFunc(func(record reconfig.ClusterActivationRecord, contexts map[uint64]reconfig.LaneSecurityContext, permit reconfig.CertifiedInstallPermit, recovering bool) error {
+			f.base.CertifiedInstaller = dmr.CertifiedClusterActivationInstallerFunc(func(record dmr.ClusterActivationRecord, contexts map[uint64]dmr.LaneSecurityContext, permit dmr.CertifiedInstallPermit, recovering bool) error {
 				return installCertifiedClusterActivationWithRecoveryPermit(record, contexts, permit, f.fixture.membership, f.fixture.engines, nil, "", nil, f.fixture.ledgerAuthority, recovering, true, restarted, gate.snapshot())
 			})
 			attempt, err := f.journal.LoadTransitionJournal()
 			if err != nil {
 				t.Fatal(err)
 			}
-			var originalCoordination reconfig.GBCCommitCertificate
+			var originalCoordination dmr.GBCCommitCertificate
 			if err := json.Unmarshal(attempt.Record.RecoveryGBC, &originalCoordination); err != nil {
 				t.Fatal(err)
 			}
 			vector := referenceMigrationStartupVector(t, reopened, restarted, f.blocks, f.domain, f.request.OldMembers, f.fixture.oldPrivateKeys, originalCoordination)
-			vector.ActivationHistory, err = f.base.Store.(reconfig.ClusterActivationHistoryStore).LoadHistory()
+			vector.ActivationHistory, err = f.base.Store.(dmr.ClusterActivationHistoryStore).LoadHistory()
 			if err != nil {
 				t.Fatal(err)
 			}
-			coordinator, err := reconfig.NewCertifiedActivationCoordinator(f.base)
+			coordinator, err := dmr.NewCertifiedActivationCoordinator(f.base)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -640,7 +640,7 @@ func TestReferenceBusinessActivationCutFailureFencesEffects(t *testing.T) {
 				t.Fatalf("boundary recovery did not resume the original attempt: repaired=%v err=%v", repaired, err)
 			}
 			finished, found := restarted.ReceiptForRank(3)
-			if !found || finished.Status != hotstuff.ReceiptCommitted || restarted.RecoveryFenced() || !bytes.Equal(finished.ApplicationReceiptDigest, pending.ApplicationReceiptDigest) || releases != 0 || !f.fixture.engines[0].VotingFenced() || gate.snapshot() != nil {
+			if !found || finished.Status != mpa.ReceiptCommitted || restarted.RecoveryFenced() || !bytes.Equal(finished.ApplicationReceiptDigest, pending.ApplicationReceiptDigest) || releases != 0 || !f.fixture.engines[0].VotingFenced() || gate.snapshot() != nil {
 				t.Fatal("boundary recovery changed the original completion or voting authority")
 			}
 			recovered, err := reopened.RecoverySnapshotV1()
@@ -666,22 +666,22 @@ func TestReferenceBusinessActivationCutFailureFencesEffects(t *testing.T) {
 }
 
 type referenceMigrationRankCut struct {
-	hotstuff.ReceiptStore
+	mpa.ReceiptStore
 	cut bool
 }
 
-func (s *referenceMigrationRankCut) AppendReceipt(receipt hotstuff.ExecutorReceipt) error {
-	if !s.cut && receipt.Rank == 6 && receipt.Status == hotstuff.ReceiptPrepared && receipt.ExecutionApplied {
+func (s *referenceMigrationRankCut) AppendReceipt(receipt mpa.ExecutorReceipt) error {
+	if !s.cut && receipt.Rank == 6 && receipt.Status == mpa.ReceiptPrepared && receipt.ExecutionApplied {
 		s.cut = true
 		return errors.New("rank6 effect marker write cut")
 	}
 	return s.ReceiptStore.AppendReceipt(receipt)
 }
 
-func referenceMigrationStartupVector(t *testing.T, app *hotstuff.FileDurableApplication, executor *hotstuff.Executor, blocks []*types.Block, domain types.SigningDomain, members []uint64, keys map[uint64]ed25519.PrivateKey, certificate reconfig.GBCCommitCertificate) hotstuff.StartupRecoveryVector {
+func referenceMigrationStartupVector(t *testing.T, app *mpa.FileDurableApplication, executor *mpa.Executor, blocks []*types.Block, domain types.SigningDomain, members []uint64, keys map[uint64]ed25519.PrivateKey, certificate dmr.GBCCommitCertificate) mpa.StartupRecoveryVector {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "orderer.wal")
-	orderer, err := hotstuff.NewDurableGlobalOrdererV3(1, time.Second, path)
+	orderer, err := mpa.NewDurableGlobalOrdererV3(1, time.Second, path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -690,7 +690,7 @@ func referenceMigrationStartupVector(t *testing.T, app *hotstuff.FileDurableAppl
 	last := blocks[len(blocks)-1]
 	for _, block := range blocks {
 		rank := uint64(block.Rank)
-		if err := orderer.SubmitCommitted(hotstuff.InstanceOutput{Rank: rank, InstanceID: 0, LocalHeight: block.Height, BlockHash: block.Hash, Block: block}); err != nil {
+		if err := orderer.SubmitCommitted(mpa.InstanceOutput{Rank: rank, InstanceID: 0, LocalHeight: block.Height, BlockHash: block.Hash, Block: block}); err != nil {
 			t.Fatal(err)
 		}
 		delivery, err := orderer.NextDelivery(ctx)
@@ -701,7 +701,7 @@ func referenceMigrationStartupVector(t *testing.T, app *hotstuff.FileDurableAppl
 			break
 		}
 		receipt, found := executor.ReceiptForRank(rank)
-		if !found || receipt.Status != hotstuff.ReceiptCommitted {
+		if !found || receipt.Status != mpa.ReceiptCommitted {
 			t.Fatal("startup prefix lost a completed executor task")
 		}
 		ack := delivery.AckReceipt()
@@ -710,11 +710,11 @@ func referenceMigrationStartupVector(t *testing.T, app *hotstuff.FileDurableAppl
 			t.Fatal(err)
 		}
 	}
-	orderer, err = hotstuff.NewDurableGlobalOrdererV3(1, time.Second, path)
+	orderer, err = mpa.NewDurableGlobalOrdererV3(1, time.Second, path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	vector := hotstuff.StartupRecoveryVector{RequireComplete: true, RequireApplication: true}
+	vector := mpa.StartupRecoveryVector{RequireComplete: true, RequireApplication: true}
 	vector.Application, err = app.RecoverySnapshotV1()
 	if err != nil {
 		t.Fatal(err)
@@ -736,7 +736,7 @@ func referenceMigrationStartupVector(t *testing.T, app *hotstuff.FileDurableAppl
 	for _, id := range members[:len(members)-1] {
 		qc.AddSignature(id, ebcrypto.Sign(message, keys[id]))
 	}
-	vector.SafetyStates = []hotstuff.ConsensusSafetyState{{FormatVersion: 1, NodeID: 1, Domain: domain, LastCommittedHeight: last.Height, HighQC: qc.Clone(), LockedQC: qc.Clone(), CommitQC: qc.Clone()}}
+	vector.SafetyStates = []mpa.ConsensusSafetyState{{FormatVersion: 1, NodeID: 1, Domain: domain, LastCommittedHeight: last.Height, HighQC: qc.Clone(), LockedQC: qc.Clone(), CommitQC: qc.Clone()}}
 	vector.GBCEntries = []gbc.Entry{{Height: certificate.MetadataHeight, View: certificate.MetadataView, Type: gbc.EntryType(certificate.EntryType), CommitteeVersion: certificate.CommitteeVersion, Lane: certificate.Lane, DeploymentVersion: domain.DeploymentVersion, Epoch: certificate.Epoch, Payload: certificate.Payload}}
 	height, prefix, err := gbc.CommittedPrefixDigest(vector.GBCEntries)
 	if err != nil {
@@ -763,7 +763,7 @@ func testReferenceBusinessCertifiedThreeGenerationRestart(t *testing.T, invalidB
 	if err := os.WriteFile(f.genesisPath, f.configurations[1], 0o600); err != nil {
 		t.Fatal(err)
 	}
-	openApplication := func() *hotstuff.FileDurableApplication {
+	openApplication := func() *mpa.FileDurableApplication {
 		app, err := openConfiguredDurableApplication(f.applicationPath, f.genesisPath, f.manifest, fixture.coordinatorConfig.DeploymentVersion, 1)
 		if err != nil {
 			t.Fatal(err)
@@ -773,11 +773,11 @@ func testReferenceBusinessCertifiedThreeGenerationRestart(t *testing.T, invalidB
 	app := openApplication()
 	root := t.TempDir()
 	receiptPath, activationPath, migrationPath := filepath.Join(root, "executor.wal"), filepath.Join(root, "activation.jsonl"), filepath.Join(root, "migration.jsonl")
-	store, err := hotstuff.NewFileReceiptStore(receiptPath)
+	store, err := mpa.NewFileReceiptStore(receiptPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	executor := hotstuff.NewExecutorWithReceiptStore(initial, &startupApplicationWriteCut{ReceiptStore: store, failAt: 23})
+	executor := mpa.NewExecutorWithReceiptStore(initial, &startupApplicationWriteCut{ReceiptStore: store, failAt: 23})
 	if err := executor.SetDurableApplication(app); err != nil {
 		t.Fatal(err)
 	}
@@ -787,17 +787,17 @@ func testReferenceBusinessCertifiedThreeGenerationRestart(t *testing.T, invalidB
 		t.Fatal(err)
 	}
 	base := fixture.coordinatorConfig
-	base.Store, err = reconfig.NewFileClusterActivationStore(activationPath)
+	base.Store, err = dmr.NewFileClusterActivationStore(activationPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	journal, err := reconfig.NewFileCertifiedTransitionJournal(migrationPath)
+	journal, err := dmr.NewFileCertifiedTransitionJournal(migrationPath)
 	if err != nil {
 		t.Fatal(err)
 	}
 	base.RequireCertifiedTransitionJournal = true
-	base.TransitionJournalsByLane = map[uint64]reconfig.CertifiedTransitionJournal{0: journal}
-	base.CertifiedInstaller = reconfig.CertifiedClusterActivationInstallerFunc(func(record reconfig.ClusterActivationRecord, contexts map[uint64]reconfig.LaneSecurityContext, permit reconfig.CertifiedInstallPermit, recovering bool) error {
+	base.TransitionJournalsByLane = map[uint64]dmr.CertifiedTransitionJournal{0: journal}
+	base.CertifiedInstaller = dmr.CertifiedClusterActivationInstallerFunc(func(record dmr.ClusterActivationRecord, contexts map[uint64]dmr.LaneSecurityContext, permit dmr.CertifiedInstallPermit, recovering bool) error {
 		return installCertifiedClusterActivationWithPermitAndExecutor(record, contexts, permit, fixture.membership, fixture.engines, nil, "", nil, fixture.ledgerAuthority, recovering, executor)
 	})
 	source, destination := t.TempDir(), t.TempDir()
@@ -812,7 +812,7 @@ func testReferenceBusinessCertifiedThreeGenerationRestart(t *testing.T, invalidB
 	firstBlock := types.NewBlock(3, blocks[1].Hash, nil, 3, 1, 1, 3, nil, nil)
 	firstBlock.DeploymentVersion, firstBlock.ConfigID = domain.DeploymentVersion, 1
 	firstRequest := referenceMigrationRequest(t, firstBlock, initial, 6, fixture.oldPrivateKeys[6])
-	var firstCoordinator *reconfig.CertifiedActivationCoordinator
+	var firstCoordinator *dmr.CertifiedActivationCoordinator
 	var validFirstEvidence []byte
 	if err := executor.SetCertifiedInstallationAuthority(func(block *types.Block, rank uint64, target *types.ValidatorSet, transitions []*types.EpochTransition) error {
 		if rank != 3 || !bytes.Equal(block.Hash, firstBlock.Hash) || !bytes.Equal(target.Hash(), firstRequest.TargetValidatorSet.Hash()) {
@@ -821,7 +821,7 @@ func testReferenceBusinessCertifiedThreeGenerationRestart(t *testing.T, invalidB
 		base = referenceMigrationConfig(t, fixture, base, f, app, firstRequest, fixture.oldPrivateKeys, fixture.newPrivateKeys, source, destination)
 		if invalidBridge {
 			provider := base.EvidenceProvider
-			base.EvidenceProvider = reconfig.ActivationEvidenceProviderFunc(func(request reconfig.ActivationRequest) (reconfig.ActivationEvidenceBundle, error) {
+			base.EvidenceProvider = dmr.ActivationEvidenceProviderFunc(func(request dmr.ActivationRequest) (dmr.ActivationEvidenceBundle, error) {
 				evidence, err := provider.EvidenceFor(request)
 				if err != nil {
 					return evidence, err
@@ -834,7 +834,7 @@ func testReferenceBusinessCertifiedThreeGenerationRestart(t *testing.T, invalidB
 				return evidence, err
 			})
 		}
-		firstCoordinator, err = reconfig.NewCertifiedActivationCoordinator(base)
+		firstCoordinator, err = dmr.NewCertifiedActivationCoordinator(base)
 		if err != nil {
 			return err
 		}
@@ -849,44 +849,44 @@ func testReferenceBusinessCertifiedThreeGenerationRestart(t *testing.T, invalidB
 	_, installErr := executor.ApplyOrderedBlock(firstBlock, 3)
 	if invalidBridge {
 		pending, ok := executor.ReceiptForRank(3)
-		if installErr == nil || reconfig.Classify(installErr) != reconfig.RecoveryRequired || !executor.RecoveryFenced() || !ok || pending.Status != hotstuff.ReceiptPrepared || !pending.ExecutionApplied || len(pending.ApplicationReceiptDigest) == 0 || bytes.Equal(pending.PostStateRoot, pending.PreStateRoot) {
+		if installErr == nil || dmr.Classify(installErr) != dmr.RecoveryRequired || !executor.RecoveryFenced() || !ok || pending.Status != mpa.ReceiptPrepared || !pending.ExecutionApplied || len(pending.ApplicationReceiptDigest) == 0 || bytes.Equal(pending.PostStateRoot, pending.PreStateRoot) {
 			t.Fatalf("post-effect installation rejection did not preserve its durable fence: %+v err=%v", pending, installErr)
 		}
 		reopened := openApplication()
-		actual, err := reopened.Recover(hotstuff.ApplicationReceipt{FormatVersion: hotstuff.ApplicationReceiptFormatVersion, Rank: 3, BlockHeight: firstBlock.Height, BlockHash: firstBlock.Hash, Status: hotstuff.ApplicationReceiptApplied, PreStateRoot: pending.PreStateRoot, PostStateRoot: pending.PostStateRoot, ReceiptDigest: pending.ApplicationReceiptDigest})
+		actual, err := reopened.Recover(mpa.ApplicationReceipt{FormatVersion: mpa.ApplicationReceiptFormatVersion, Rank: 3, BlockHeight: firstBlock.Height, BlockHash: firstBlock.Hash, Status: mpa.ApplicationReceiptApplied, PreStateRoot: pending.PreStateRoot, PostStateRoot: pending.PostStateRoot, ReceiptDigest: pending.ApplicationReceiptDigest})
 		state, stateErr := reopened.ReferenceStateSnapshot()
-		if err != nil || stateErr != nil || actual.Status != hotstuff.ApplicationReceiptCommitted || !bytes.Equal(actual.ReceiptDigest, pending.ApplicationReceiptDigest) || len(state.Effects) != 1 || fixture.membership.GetCurrentConfig().ID != 1 || fixture.engines[0].GetCurrentValidatorSet().Epoch != 1 {
+		if err != nil || stateErr != nil || actual.Status != mpa.ApplicationReceiptCommitted || !bytes.Equal(actual.ReceiptDigest, pending.ApplicationReceiptDigest) || len(state.Effects) != 1 || fixture.membership.GetCurrentConfig().ID != 1 || fixture.engines[0].GetCurrentValidatorSet().Epoch != 1 {
 			t.Fatal("rejected bridge lost business completion or installed membership", err, stateErr)
 		}
 		// Reopen the actual journals. Consumer installation and original executor
 		// completion require the task-bound application recovery permit.
 		validProviderCalls := 0
-		base.EvidenceProvider = reconfig.ActivationEvidenceProviderFunc(func(request reconfig.ActivationRequest) (reconfig.ActivationEvidenceBundle, error) {
+		base.EvidenceProvider = dmr.ActivationEvidenceProviderFunc(func(request dmr.ActivationRequest) (dmr.ActivationEvidenceBundle, error) {
 			validProviderCalls++
-			var evidence reconfig.ActivationEvidenceBundle
+			var evidence dmr.ActivationEvidenceBundle
 			decodeErr := json.Unmarshal(validFirstEvidence, &evidence)
 			return evidence, decodeErr
 		})
-		base.Store, err = reconfig.NewFileClusterActivationStore(activationPath)
+		base.Store, err = dmr.NewFileClusterActivationStore(activationPath)
 		if err != nil {
 			t.Fatal(err)
 		}
-		freshJournal, err := reconfig.NewFileCertifiedTransitionJournal(migrationPath)
+		freshJournal, err := dmr.NewFileCertifiedTransitionJournal(migrationPath)
 		if err != nil {
 			t.Fatal(err)
 		}
-		base.TransitionJournalsByLane = map[uint64]reconfig.CertifiedTransitionJournal{0: freshJournal}
+		base.TransitionJournalsByLane = map[uint64]dmr.CertifiedTransitionJournal{0: freshJournal}
 		journalBefore, err := freshJournal.LoadTransitionJournal()
-		if err != nil || journalBefore.State != reconfig.TransitionJournalAborted || len(journalBefore.Records) == 0 || journalBefore.Records[len(journalBefore.Records)-1].Irreversible {
+		if err != nil || journalBefore.State != dmr.TransitionJournalAborted || len(journalBefore.Records) == 0 || journalBefore.Records[len(journalBefore.Records)-1].Irreversible {
 			t.Fatal("refused attempt did not abort cleanly before old-domain close boundary", err)
 		}
 		fixture.engines[0].FenceVoting()
 		app = reopened
-		store, err = hotstuff.NewFileReceiptStore(receiptPath)
+		store, err = mpa.NewFileReceiptStore(receiptPath)
 		if err != nil {
 			t.Fatal(err)
 		}
-		executor = hotstuff.NewExecutorWithReceiptStore(initial, &referenceMigrationRankCut{ReceiptStore: store})
+		executor = mpa.NewExecutorWithReceiptStore(initial, &referenceMigrationRankCut{ReceiptStore: store})
 		if err := executor.SetDurableApplication(app); err != nil {
 			t.Fatal(err)
 		}
@@ -898,14 +898,14 @@ func testReferenceBusinessCertifiedThreeGenerationRestart(t *testing.T, invalidB
 		gate := &runtimeStartupApplicationRecoveryGate{}
 		releases := 0
 		base.UnfenceWithError = func() error { releases++; return errors.New("startup voting remains fenced") }
-		base.CertifiedInstaller = reconfig.CertifiedClusterActivationInstallerFunc(func(record reconfig.ClusterActivationRecord, contexts map[uint64]reconfig.LaneSecurityContext, permit reconfig.CertifiedInstallPermit, recovering bool) error {
+		base.CertifiedInstaller = dmr.CertifiedClusterActivationInstallerFunc(func(record dmr.ClusterActivationRecord, contexts map[uint64]dmr.LaneSecurityContext, permit dmr.CertifiedInstallPermit, recovering bool) error {
 			return installCertifiedClusterActivationWithRecoveryPermit(record, contexts, permit, fixture.membership, fixture.engines, nil, "", nil, fixture.ledgerAuthority, recovering, true, executor, gate.snapshot())
 		})
-		restartedCoordinator, err := reconfig.NewCertifiedActivationCoordinator(base)
+		restartedCoordinator, err := dmr.NewCertifiedActivationCoordinator(base)
 		if err != nil {
 			t.Fatal(err)
 		}
-		var originalCoordination reconfig.GBCCommitCertificate
+		var originalCoordination dmr.GBCCommitCertificate
 		if err := json.Unmarshal(journalBefore.Record.RecoveryGBC, &originalCoordination); err != nil {
 			t.Fatal(err)
 		}
@@ -918,7 +918,7 @@ func testReferenceBusinessCertifiedThreeGenerationRestart(t *testing.T, invalidB
 			t.Fatal("authenticated retry changed voting authority or original material", err)
 		}
 		journalAfter, err := freshJournal.LoadTransitionJournal()
-		if err != nil || journalAfter.State != reconfig.TransitionJournalInstalled {
+		if err != nil || journalAfter.State != dmr.TransitionJournalInstalled {
 			t.Fatalf("clean recovery did not install journal: state=%v err=%v", journalAfter.State, err)
 		}
 		if bytes.Equal(journalBefore.TailDigest, journalAfter.TailDigest) {
@@ -934,7 +934,7 @@ func testReferenceBusinessCertifiedThreeGenerationRestart(t *testing.T, invalidB
 		}
 		finished, ok := executor.ReceiptForRank(3)
 		after, err := app.ReferenceStateSnapshot()
-		if !ok || finished.Status != hotstuff.ReceiptCommitted || executor.RecoveryFenced() || !bytes.Equal(finished.ApplicationReceiptDigest, pending.ApplicationReceiptDigest) || err != nil || !reflect.DeepEqual(after, state) {
+		if !ok || finished.Status != mpa.ReceiptCommitted || executor.RecoveryFenced() || !bytes.Equal(finished.ApplicationReceiptDigest, pending.ApplicationReceiptDigest) || err != nil || !reflect.DeepEqual(after, state) {
 			t.Fatal("retry repeated a business effect or failed to finish the original task", err)
 		}
 		firstCoordinator, installErr = restartedCoordinator, nil
@@ -944,7 +944,7 @@ func testReferenceBusinessCertifiedThreeGenerationRestart(t *testing.T, invalidB
 	}
 	blocks = append(blocks, firstBlock)
 	first, ok := executor.ReceiptForRank(3)
-	if !ok || first.Status != hotstuff.ReceiptCommitted || len(executor.GetCurrentValidatorSet().Validators) != 6 {
+	if !ok || first.Status != mpa.ReceiptCommitted || len(executor.GetCurrentValidatorSet().Validators) != 6 {
 		t.Fatal("first real membership install failed")
 	}
 	history, err := firstCoordinator.DurableActivationHistory()
@@ -969,7 +969,7 @@ func testReferenceBusinessCertifiedThreeGenerationRestart(t *testing.T, invalidB
 	if err != nil {
 		t.Fatal(err)
 	}
-	base.InstalledByLane = map[uint64]reconfig.InstalledConfiguration{0: history[0].Lanes[0].Installed}
+	base.InstalledByLane = map[uint64]dmr.InstalledConfiguration{0: history[0].Lanes[0].Installed}
 	base.RegistriesByLane = map[uint64]*ebcrypto.KeyRegistry{0: registry}
 	newKeys := make(map[uint64]ed25519.PrivateKey)
 	for _, id := range request.NewMembers {
@@ -984,10 +984,10 @@ func testReferenceBusinessCertifiedThreeGenerationRestart(t *testing.T, invalidB
 			return errors.New("wrong second joint task")
 		}
 		config := referenceMigrationConfig(t, fixture, base, f, app, request, fixture.newPrivateKeys, newKeys, source, destination)
-		config.CertifiedInstaller = reconfig.CertifiedClusterActivationInstallerFunc(func(record reconfig.ClusterActivationRecord, contexts map[uint64]reconfig.LaneSecurityContext, permit reconfig.CertifiedInstallPermit, recovering bool) error {
+		config.CertifiedInstaller = dmr.CertifiedClusterActivationInstallerFunc(func(record dmr.ClusterActivationRecord, contexts map[uint64]dmr.LaneSecurityContext, permit dmr.CertifiedInstallPermit, recovering bool) error {
 			return installCertifiedClusterActivationWithPermitAndExecutor(record, contexts, permit, fixture.membership, fixture.engines, nil, "", nil, fixture.ledgerAuthority, recovering, executor)
 		})
-		coordinator, err := reconfig.NewCertifiedActivationCoordinator(config)
+		coordinator, err := dmr.NewCertifiedActivationCoordinator(config)
 		if err != nil {
 			return err
 		}
@@ -1005,40 +1005,40 @@ func testReferenceBusinessCertifiedThreeGenerationRestart(t *testing.T, invalidB
 	}
 	fixture.engines[0].FenceVoting()
 	app = openApplication()
-	store, err = hotstuff.NewFileReceiptStore(receiptPath)
+	store, err = mpa.NewFileReceiptStore(receiptPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	executor = hotstuff.NewExecutorWithReceiptStore(initial, store)
+	executor = mpa.NewExecutorWithReceiptStore(initial, store)
 	if err := executor.SetDurableApplication(app); err != nil {
 		t.Fatal(err)
 	}
 	if !executor.RecoveryFenced() {
 		t.Fatal("pending task was released before authenticated recovery")
 	}
-	base.Store, err = reconfig.NewFileClusterActivationStore(activationPath)
+	base.Store, err = dmr.NewFileClusterActivationStore(activationPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	journal, err = reconfig.NewFileCertifiedTransitionJournal(migrationPath)
+	journal, err = dmr.NewFileCertifiedTransitionJournal(migrationPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	base.TransitionJournalsByLane = map[uint64]reconfig.CertifiedTransitionJournal{0: journal}
+	base.TransitionJournalsByLane = map[uint64]dmr.CertifiedTransitionJournal{0: journal}
 	base = referenceMigrationConfig(t, fixture, base, f, app, request, fixture.newPrivateKeys, newKeys, source, destination)
 	gate := &runtimeStartupApplicationRecoveryGate{}
 	releases := 0
 	base.UnfenceWithError = func() error { releases++; return errors.New("startup is fenced") }
-	base.CertifiedInstaller = reconfig.CertifiedClusterActivationInstallerFunc(func(record reconfig.ClusterActivationRecord, contexts map[uint64]reconfig.LaneSecurityContext, permit reconfig.CertifiedInstallPermit, recovering bool) error {
+	base.CertifiedInstaller = dmr.CertifiedClusterActivationInstallerFunc(func(record dmr.ClusterActivationRecord, contexts map[uint64]dmr.LaneSecurityContext, permit dmr.CertifiedInstallPermit, recovering bool) error {
 		return installCertifiedClusterActivationWithRecoveryPermit(record, contexts, permit, fixture.membership, fixture.engines, nil, "", nil, fixture.ledgerAuthority, recovering, true, executor, gate.snapshot())
 	})
-	coordinator, err := reconfig.NewCertifiedActivationCoordinator(base)
+	coordinator, err := dmr.NewCertifiedActivationCoordinator(base)
 	if err != nil {
 		t.Fatal(err)
 	}
 	authority := &runtimeActivationAuthority{coordinator: coordinator, applicationRecovery: gate}
 	ordererPath := filepath.Join(root, "orderer.wal")
-	orderer, err := hotstuff.NewDurableGlobalOrdererV3(1, time.Second, ordererPath)
+	orderer, err := mpa.NewDurableGlobalOrdererV3(1, time.Second, ordererPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1046,7 +1046,7 @@ func testReferenceBusinessCertifiedThreeGenerationRestart(t *testing.T, invalidB
 	defer cancel()
 	for _, block := range blocks {
 		rank := uint64(block.Rank)
-		if err := orderer.SubmitCommitted(hotstuff.InstanceOutput{Rank: rank, InstanceID: 0, LocalHeight: block.Height, BlockHash: block.Hash, Block: block}); err != nil {
+		if err := orderer.SubmitCommitted(mpa.InstanceOutput{Rank: rank, InstanceID: 0, LocalHeight: block.Height, BlockHash: block.Hash, Block: block}); err != nil {
 			t.Fatal(err)
 		}
 		delivery, err := orderer.NextDelivery(ctx)
@@ -1066,7 +1066,7 @@ func testReferenceBusinessCertifiedThreeGenerationRestart(t *testing.T, invalidB
 				t.Fatal(err)
 			}
 			ack.ActivationRecordDigest = history[0].RecordDigest
-			cuts, err := reconfig.LaneCutsDigest([]reconfig.CertifiedLaneCut{history[0].Lanes[0].Cut})
+			cuts, err := dmr.LaneCutsDigest([]dmr.CertifiedLaneCut{history[0].Lanes[0].Cut})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1078,11 +1078,11 @@ func testReferenceBusinessCertifiedThreeGenerationRestart(t *testing.T, invalidB
 			t.Fatal(err)
 		}
 	}
-	orderer, err = hotstuff.NewDurableGlobalOrdererV3(1, time.Second, ordererPath)
+	orderer, err = mpa.NewDurableGlobalOrdererV3(1, time.Second, ordererPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	vector := hotstuff.StartupRecoveryVector{RequireComplete: true, RequireApplication: true, ActivationHistory: history}
+	vector := mpa.StartupRecoveryVector{RequireComplete: true, RequireApplication: true, ActivationHistory: history}
 	vector.Application, err = app.RecoverySnapshotV1()
 	if err != nil {
 		t.Fatal(err)
@@ -1104,7 +1104,7 @@ func testReferenceBusinessCertifiedThreeGenerationRestart(t *testing.T, invalidB
 	for _, id := range request.OldMembers[:len(request.OldMembers)-1] {
 		qc.AddSignature(id, ebcrypto.Sign(message, fixture.newPrivateKeys[id]))
 	}
-	vector.SafetyStates = []hotstuff.ConsensusSafetyState{{FormatVersion: 1, NodeID: 1, Domain: domain, LastCommittedHeight: 6, HighQC: qc.Clone(), LockedQC: qc.Clone(), CommitQC: qc.Clone()}}
+	vector.SafetyStates = []mpa.ConsensusSafetyState{{FormatVersion: 1, NodeID: 1, Domain: domain, LastCommittedHeight: 6, HighQC: qc.Clone(), LockedQC: qc.Clone(), CommitQC: qc.Clone()}}
 	certificate := history[0].GBC
 	entry := gbc.Entry{Height: certificate.MetadataHeight, View: certificate.MetadataView, Type: gbc.EntryType(certificate.EntryType), CommitteeVersion: certificate.CommitteeVersion, Lane: certificate.Lane, DeploymentVersion: domain.DeploymentVersion, Epoch: certificate.Epoch, Payload: certificate.Payload}
 	vector.GBCEntries = []gbc.Entry{entry}
@@ -1126,7 +1126,7 @@ func testReferenceBusinessCertifiedThreeGenerationRestart(t *testing.T, invalidB
 	}
 	finished, ok := executor.ReceiptForRank(6)
 	retained, _ := executor.ReceiptForRank(3)
-	if !ok || finished.Status != hotstuff.ReceiptCommitted || !bytes.Equal(finished.BlockHash, last.Hash) || !bytes.Equal(retained.ReceiptDigest, first.ReceiptDigest) {
+	if !ok || finished.Status != mpa.ReceiptCommitted || !bytes.Equal(finished.BlockHash, last.Hash) || !bytes.Equal(retained.ReceiptDigest, first.ReceiptDigest) {
 		t.Fatal("original completions changed")
 	}
 	domain = coordinator.InstalledByLane()[0].Domain
@@ -1140,11 +1140,11 @@ func testReferenceBusinessCertifiedThreeGenerationRestart(t *testing.T, invalidB
 		t.Fatal("third generation did not extend actual business history", err)
 	}
 	app = openApplication()
-	store, err = hotstuff.NewFileReceiptStore(receiptPath)
+	store, err = mpa.NewFileReceiptStore(receiptPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	check := hotstuff.NewExecutorWithReceiptStore(initial, store)
+	check := mpa.NewExecutorWithReceiptStore(initial, store)
 	if err := check.SetDurableApplication(app); err != nil {
 		t.Fatal(err)
 	}
@@ -1153,7 +1153,7 @@ func testReferenceBusinessCertifiedThreeGenerationRestart(t *testing.T, invalidB
 	if err != nil || !reflect.DeepEqual(state, after) || !bytes.Equal(reopened.ReceiptDigest, finished.ReceiptDigest) {
 		t.Fatal("reopening the business/executor logs changed the completed task", err)
 	}
-	cluster, err := reconfig.NewFileClusterActivationStore(activationPath)
+	cluster, err := dmr.NewFileClusterActivationStore(activationPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1176,7 +1176,7 @@ func testReferenceBusinessCertifiedThreeGenerationRestart(t *testing.T, invalidB
 			t.Fatal("restart lost the original authenticated history")
 		}
 	}
-	if _, err := reconfig.NewFileCertifiedTransitionJournal(migrationPath); err != nil {
+	if _, err := dmr.NewFileCertifiedTransitionJournal(migrationPath); err != nil {
 		t.Fatal(err)
 	}
 }

@@ -73,7 +73,7 @@ func NewViewChangeManager(nodeID uint64, timeout time.Duration, quorumFn func() 
 
 // NewWeightedViewChangeManager creates a TC collector whose quorum and signer
 // contributions use the same voting-power unit.  Unit-weight GBC committees
-// use NewViewChangeManager; weighted HotStuff validator sets use this
+// use NewViewChangeManager; weighted MPA validator sets use this
 // constructor so a quorum such as power 6/8 is not incorrectly compared with
 // a raw identity count.
 func NewWeightedViewChangeManager(nodeID uint64, timeout time.Duration, quorumFn func() uint64, votingPowerFn func(uint64) uint64) *VCM {

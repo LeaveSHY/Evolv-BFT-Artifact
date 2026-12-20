@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"evolvbft/evolvbft/consensus/reconfig"
+	"evolvbft/evolvbft/consensus/dmr"
 	ebcrypto "evolvbft/evolvbft/crypto"
 	"evolvbft/evolvbft/types"
 	"evolvbft/internal/durable"
@@ -17,10 +17,10 @@ import (
 
 // This fixture tests control evidence storage. It is not a signed execution
 // genesis, a generated migration authorization or an end-to-end migration.
-func originalControlConfig(t *testing.T, id uint64) (NodeConfig, reconfig.MigrationOriginV3, *observedCertifiedSigner, map[uint64]ebcrypto.ConsensusSigner) {
+func originalControlConfig(t *testing.T, id uint64) (NodeConfig, dmr.MigrationOriginV3, *observedCertifiedSigner, map[uint64]ebcrypto.ConsensusSigner) {
 	t.Helper()
 	committee, domain, registry, signers := secureGBCFixture(t)
-	origin := reconfig.MigrationOriginV3{Version: 3, Faults: 1, ControlDomain: domain, ControlKeys: committee.PublicKeys,
+	origin := dmr.MigrationOriginV3{Version: 3, Faults: 1, ControlDomain: domain, ControlKeys: committee.PublicKeys,
 		ControlFaults: 1, Contract: bytes.Repeat([]byte{5}, 32), FirstRank: 2, Policy: 1, Generation: 1, SourceVersion: 1,
 		Consumers: []string{"executor", "configuration"}, LeaderOrder: [][]uint64{{0, 1, 2, 3}, {0, 1, 2, 3}}, LeaderOffsets: []uint64{0, 1}}
 	for lane := uint64(0); lane < 2; lane++ {
@@ -69,7 +69,7 @@ func TestMigrationV3OriginalControlOriginCannotChangeOrDetach(t *testing.T) {
 		t.Run(change, func(t *testing.T) {
 			candidate := cfg
 			raw, _ := json.Marshal(origin)
-			var altered reconfig.MigrationOriginV3
+			var altered dmr.MigrationOriginV3
 			_ = json.Unmarshal(raw, &altered)
 			switch change {
 			case "contract":
@@ -282,14 +282,14 @@ func TestMigrationV3OriginalSyncKeepsEvidenceOrigin(t *testing.T) {
 
 // originalEmptyCarry supplies independently signed reports as test inputs.
 // The test exercises control preparation, commitment and synchronization.
-func originalEmptyCarry(t *testing.T, origin reconfig.MigrationOriginV3) reconfig.MigrationControlBodyV3 {
+func originalEmptyCarry(t *testing.T, origin dmr.MigrationOriginV3) dmr.MigrationControlBodyV3 {
 	t.Helper()
-	body := reconfig.MigrationControlBodyV3{Version: 3, Phase: "carry-intent", Attempt: bytes.Repeat([]byte{7}, 32),
+	body := dmr.MigrationControlBodyV3{Version: 3, Phase: "carry-intent", Attempt: bytes.Repeat([]byte{7}, 32),
 		SourceVersion: origin.SourceVersion, Policy: origin.Policy, Generation: origin.Generation, Contract: origin.Contract,
-		Successor: bytes.Repeat([]byte{8}, 32), Reports: make([][]reconfig.MigrationSignedBodyV3, len(origin.Domains))}
+		Successor: bytes.Repeat([]byte{8}, 32), Reports: make([][]dmr.MigrationSignedBodyV3, len(origin.Domains))}
 	for lane, domain := range origin.Domains {
 		for actor := uint64(0); actor < 3; actor++ {
-			report := reconfig.MigrationLaneReportV3{Version: 3, Attempt: body.Attempt, Contract: origin.Contract, Domain: domain,
+			report := dmr.MigrationLaneReportV3{Version: 3, Attempt: body.Attempt, Contract: origin.Contract, Domain: domain,
 				Node: actor, TargetView: types.ViewIDFromUint64(1), History: []byte("[]")}
 			raw, err := json.Marshal(report)
 			if err != nil {
@@ -300,7 +300,7 @@ func originalEmptyCarry(t *testing.T, origin reconfig.MigrationOriginV3) reconfi
 			if err != nil {
 				t.Fatal(err)
 			}
-			body.Reports[lane] = append(body.Reports[lane], reconfig.MigrationSignedBodyV3{Body: raw,
+			body.Reports[lane] = append(body.Reports[lane], dmr.MigrationSignedBodyV3{Body: raw,
 				Signature: types.DomainSignature{SignerID: actor, Domain: domain, Purpose: types.SigningPurposeMigrationReportV3, Signature: ed25519.Sign(key, wire)}})
 		}
 	}
@@ -338,12 +338,12 @@ func TestMigrationV3OriginalAdjacentControlSyncAndCertificateSubset(t *testing.T
 	alternative.Attestations = []Attestation{first.Attestations[0], first.Attestations[1], local.attestations[3]}
 	alternative.CommitAttestations = []Attestation{first.CommitAttestations[0], first.CommitAttestations[1], local.commitAttestations[3]}
 	other := MigrationControlRecordFromEntryV3(alternative)
-	if reconfig.VerifyMigrationControl(origin, original) != nil || reconfig.VerifyMigrationControl(origin, other) != nil ||
-		!bytes.Equal(reconfig.MigrationControlIDV3(original), reconfig.MigrationControlIDV3(other)) {
+	if dmr.VerifyMigrationControl(origin, original) != nil || dmr.VerifyMigrationControl(origin, other) != nil ||
+		!bytes.Equal(dmr.MigrationControlIDV3(original), dmr.MigrationControlIDV3(other)) {
 		t.Fatal("valid signer subsets changed the original decided identity")
 	}
 	next := carry
-	next.Phase, next.Previous = "candidate-auth", reconfig.MigrationControlIDV3(other)
+	next.Phase, next.Previous = "candidate-auth", dmr.MigrationControlIDV3(other)
 	raw, err = json.Marshal(next)
 	if err != nil {
 		t.Fatal(err)
@@ -364,11 +364,11 @@ func TestMigrationV3OriginalAdjacentControlSyncAndCertificateSubset(t *testing.T
 		t.Fatalf("adjacent phase recovery: %v", err)
 	}
 	changed := MigrationControlRecordFromEntryV3(second)
-	if reconfig.ValidateMigrationControlProposalV3(origin, changed, []reconfig.MigrationControlRecordV3{other}) != nil {
+	if dmr.ValidateMigrationControlProposalV3(origin, changed, []dmr.MigrationControlRecordV3{other}) != nil {
 		t.Fatal("independent receiver rejected another valid original certificate subset")
 	}
 	changed.Height++
-	if reconfig.ValidateMigrationControlProposalV3(origin, changed, []reconfig.MigrationControlRecordV3{other}) == nil {
+	if dmr.ValidateMigrationControlProposalV3(origin, changed, []dmr.MigrationControlRecordV3{other}) == nil {
 		t.Fatal("non-adjacent authorization accepted")
 	}
 }

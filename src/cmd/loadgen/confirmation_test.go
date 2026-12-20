@@ -14,13 +14,13 @@ import (
 	"testing"
 	"time"
 
-	"evolvbft/evolvbft/consensus/hotstuff"
+	"evolvbft/evolvbft/consensus/mpa"
 	"evolvbft/evolvbft/types"
 )
 
 // This fixture tests the transport and independent verifier. The producer's
-// own-execution/signing path is exercised by hotstuff's client confirmation test.
-func confirmationFixture(t *testing.T) ([]byte, hotstuff.ClientBatchTrust, hotstuff.OriginalBatchConfirmation) {
+// own-execution/signing path is exercised by MPA's client confirmation test.
+func confirmationFixture(t *testing.T) ([]byte, mpa.ClientBatchTrust, mpa.OriginalBatchConfirmation) {
 	t.Helper()
 	input := []byte("original-reference-input")
 	digest := func(label string, object any) []byte {
@@ -36,21 +36,21 @@ func confirmationFixture(t *testing.T) ([]byte, hotstuff.ClientBatchTrust, hotst
 	}
 	hash := bytes.Repeat([]byte{3}, 32)
 	domain := types.SigningDomain{DeploymentVersion: 1, ConfigID: 1, Epoch: 1, Lane: 0}
-	contract := hotstuff.BatchExecutionContract{Version: 3, Domains: []types.SigningDomain{domain, {DeploymentVersion: 1, ConfigID: 1, Epoch: 1, Lane: 1}}, PolicyVersion: 1, Generation: 1, FirstRank: 2, Handler: hotstuff.ReferenceBatchHandler, Schema: hotstuff.ReferenceBatchSchema, Cap: 2,
+	contract := mpa.BatchExecutionContract{Version: 3, Domains: []types.SigningDomain{domain, {DeploymentVersion: 1, ConfigID: 1, Epoch: 1, Lane: 1}}, PolicyVersion: 1, Generation: 1, FirstRank: 2, Handler: mpa.ReferenceBatchHandler, Schema: mpa.ReferenceBatchSchema, Cap: 2,
 		RecordTypes: []string{"open", "resolve", "leave", "rejoin", "rotate", "recover", "remove", "invalid"}, ReferenceConfiguration: hash}
-	output, err := json.Marshal(hotstuff.ReferenceResult{Kind: "value-resolved", Effect: &hotstuff.ReferenceEffect{Open: hotstuff.ReferenceOpen{Purpose: "payload"}}})
+	output, err := json.Marshal(mpa.ReferenceResult{Kind: "value-resolved", Effect: &mpa.ReferenceEffect{Open: mpa.ReferenceOpen{Purpose: "payload"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	result := hotstuff.OriginalBatchResult{Identity: digest("evolvbft.batch.identity.v3", input), Input: input, Outcome: "value-resolved", Output: output}
-	proof, err := hotstuff.OriginalBatchProof([]hotstuff.OriginalBatchResult{result}, 0)
+	result := mpa.OriginalBatchResult{Identity: digest("evolvbft.batch.identity.v3", input), Input: input, Outcome: "value-resolved", Output: output}
+	proof, err := mpa.OriginalBatchProof([]mpa.OriginalBatchResult{result}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	d := hotstuff.BatchDescriptor{Version: 3, Domain: domain, Generation: 1, ContractDigest: contract.Digest(), Handler: contract.Handler, Cap: contract.Cap, BlockHeight: 1, BlockHash: hash, Begin: hotstuff.BatchCursor{Rank: 2, Position: 0}, End: hotstuff.BatchCursor{Rank: 2, Position: 1}, BlockEnd: true, Predecessor: hash, PreStateRoot: hash, PostStateRoot: hash, ResultCount: 1, ResultRoot: hotstuff.BatchResultRoot([]hotstuff.OriginalBatchResult{result})}
-	bundle := hotstuff.OriginalBatchConfirmation{Descriptor: d, Proof: proof}
-	trust := hotstuff.ClientBatchTrust{Contract: contract, Roster: map[uint64]ed25519.PublicKey{}, FaultBound: 1}
-	payload, err := hotstuff.BatchDoneSigningBytes(d)
+	d := mpa.BatchDescriptor{Version: 3, Domain: domain, Generation: 1, ContractDigest: contract.Digest(), Handler: contract.Handler, Cap: contract.Cap, BlockHeight: 1, BlockHash: hash, Begin: mpa.BatchCursor{Rank: 2, Position: 0}, End: mpa.BatchCursor{Rank: 2, Position: 1}, BlockEnd: true, Predecessor: hash, PreStateRoot: hash, PostStateRoot: hash, ResultCount: 1, ResultRoot: mpa.BatchResultRoot([]mpa.OriginalBatchResult{result})}
+	bundle := mpa.OriginalBatchConfirmation{Descriptor: d, Proof: proof}
+	trust := mpa.ClientBatchTrust{Contract: contract, Roster: map[uint64]ed25519.PublicKey{}, FaultBound: 1}
+	payload, err := mpa.BatchDoneSigningBytes(d)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +62,7 @@ func confirmationFixture(t *testing.T) ([]byte, hotstuff.ClientBatchTrust, hotst
 		key := ed25519.NewKeyFromSeed(bytes.Repeat([]byte{byte(40 + id)}, 32))
 		trust.Roster[id] = key.Public().(ed25519.PublicKey)
 		if id <= 2 {
-			bundle.Shares = append(bundle.Shares, hotstuff.OriginalBatchDone{Descriptor: d, Signature: types.DomainSignature{SignerID: id, Domain: domain, Purpose: types.SigningPurposeBatchDoneV3, Signature: ed25519.Sign(key, message)}})
+			bundle.Shares = append(bundle.Shares, mpa.OriginalBatchDone{Descriptor: d, Signature: types.DomainSignature{SignerID: id, Domain: domain, Purpose: types.SigningPurposeBatchDoneV3, Signature: ed25519.Sign(key, message)}})
 		}
 	}
 	return input, trust, bundle
@@ -95,7 +95,7 @@ func TestCompletionCollectionAndIndependentProofReplay(t *testing.T) {
 		}
 		bad := bundle.Shares[0]
 		bad.Signature.SignerID = 4
-		response.Shares = []hotstuff.OriginalBatchDone{bad, bundle.Shares[index], bundle.Shares[index]}
+		response.Shares = []mpa.OriginalBatchDone{bad, bundle.Shares[index], bundle.Shares[index]}
 		raw, _ := json.Marshal(response)
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(bytes.NewReader(raw))}, nil
 	})}
@@ -200,7 +200,7 @@ func TestSingleWitnessCannotBecomeClientCompletion(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer journal.close()
-	bundle.Shares = []hotstuff.OriginalBatchDone{bundle.Shares[0], bundle.Shares[0]}
+	bundle.Shares = []mpa.OriginalBatchDone{bundle.Shares[0], bundle.Shares[0]}
 	raw, _ = json.Marshal(bundle)
 	client := &http.Client{Transport: localTransport(func(*http.Request) (*http.Response, error) {
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(bytes.NewReader(raw))}, nil

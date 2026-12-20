@@ -74,7 +74,7 @@ lint: vet
 proto:
 	@echo "Generating Go message bindings in $(BUILD_DIR)/proto..."
 	@mkdir -p "$(BUILD_DIR)/proto"
-	@protoc -I $(SRC_DIR) --go_out="$(BUILD_DIR)/proto" --go_opt=paths=source_relative $(SRC_DIR)/evolvbft/adaptive/proto/sfac.proto $(SRC_DIR)/evolvbft/network/proto/consensus.proto
+	@protoc -I $(SRC_DIR) --go_out="$(BUILD_DIR)/proto" --go_opt=paths=source_relative $(SRC_DIR)/evolvbft/sea/proto/sfac.proto $(SRC_DIR)/evolvbft/network/proto/consensus.proto
 
 benchmark:
 	@echo "Running Go microbenchmarks..."

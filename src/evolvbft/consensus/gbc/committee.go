@@ -11,17 +11,17 @@ import (
 	"sync"
 	"time"
 
-	"evolvbft/evolvbft/consensus/reconfig"
+	"evolvbft/evolvbft/consensus/dmr"
 	"evolvbft/evolvbft/consensus/viewchange"
 	"evolvbft/evolvbft/types"
 )
 
 // GBCLane is reserved for GBC metadata and is distinct from every data-plane lane.
-const GBCLane = reconfig.GBCLane
+const GBCLane = dmr.GBCLane
 
 // GBCCommitCertificate is shared with the activation state machine so a local
 // metadata record cannot be confused with a quorum-certified record.
-type GBCCommitCertificate = reconfig.GBCCommitCertificate
+type GBCCommitCertificate = dmr.GBCCommitCertificate
 
 // MetadataSource identifies the provenance of a metadata record.
 type MetadataSource string

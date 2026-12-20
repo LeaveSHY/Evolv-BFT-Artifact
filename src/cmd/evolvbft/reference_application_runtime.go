@@ -10,7 +10,7 @@ import (
 	"os"
 
 	"evolvbft/evolvbft/bootstrap"
-	"evolvbft/evolvbft/consensus/hotstuff"
+	"evolvbft/evolvbft/consensus/mpa"
 	"evolvbft/evolvbft/types"
 )
 
@@ -21,7 +21,7 @@ type referenceApplicationGenesis struct {
 	Version                          uint64
 	DeploymentVersion, ConfigVersion uint64
 	IssuerKeyID                      string
-	Config                           hotstuff.ReferenceConfig
+	Config                           mpa.ReferenceConfig
 	Signature                        []byte
 }
 
@@ -33,9 +33,9 @@ func referenceApplicationGenesisSigningBytes(genesis referenceApplicationGenesis
 	}{"evolvbft.application.genesis.v1", genesis})
 	return raw
 }
-func openConfiguredDurableApplication(path, genesisPath string, manifest *bootstrap.GenesisManifest, deployment, configuration uint64) (*hotstuff.FileDurableApplication, error) {
+func openConfiguredDurableApplication(path, genesisPath string, manifest *bootstrap.GenesisManifest, deployment, configuration uint64) (*mpa.FileDurableApplication, error) {
 	if genesisPath == "" {
-		return hotstuff.NewFileDurableApplication(path)
+		return mpa.NewFileDurableApplication(path)
 	} // explicit root-only compatibility path
 	if manifest == nil {
 		return nil, errors.New("reference business genesis requires an installed deployment authority")
@@ -47,9 +47,9 @@ func openConfiguredDurableApplication(path, genesisPath string, manifest *bootst
 	// Freeze the configured trust roots; snapshot payloads and later caller
 	// mutation of the manifest cannot select another deployment authority.
 	trustedManifest := &bootstrap.GenesisManifest{DeploymentAuthorities: append([]bootstrap.DeploymentAuthorityManifest(nil), manifest.DeploymentAuthorities...)}
-	resolver := func(raw []byte, domain types.SigningDomain) (hotstuff.ReferenceConfig, hotstuff.ReferencePolicy, error) {
+	resolver := func(raw []byte, domain types.SigningDomain) (mpa.ReferenceConfig, mpa.ReferencePolicy, error) {
 		if domain.DeploymentVersion != deployment || domain.ConfigID == 0 || domain.Epoch != domain.ConfigID {
-			return hotstuff.ReferenceConfig{}, hotstuff.ReferencePolicy{}, errors.New("reference business snapshot has the wrong deployment domain")
+			return mpa.ReferenceConfig{}, mpa.ReferencePolicy{}, errors.New("reference business snapshot has the wrong deployment domain")
 		}
 		return resolveReferenceApplicationGenesis(raw, trustedManifest, deployment, domain.ConfigID)
 	}
@@ -58,7 +58,7 @@ func openConfiguredDurableApplication(path, genesisPath string, manifest *bootst
 	if err != nil {
 		return nil, err
 	}
-	app, err := hotstuff.NewFileReferenceApplication(path, config, policy)
+	app, err := mpa.NewFileReferenceApplication(path, config, policy)
 	if err != nil {
 		return nil, err
 	}
@@ -68,9 +68,9 @@ func openConfiguredDurableApplication(path, genesisPath string, manifest *bootst
 	return app, nil
 }
 
-func resolveReferenceApplicationGenesis(raw []byte, manifest *bootstrap.GenesisManifest, deployment, configuration uint64) (hotstuff.ReferenceConfig, hotstuff.ReferencePolicy, error) {
-	fail := func(err error) (hotstuff.ReferenceConfig, hotstuff.ReferencePolicy, error) {
-		return hotstuff.ReferenceConfig{}, hotstuff.ReferencePolicy{}, err
+func resolveReferenceApplicationGenesis(raw []byte, manifest *bootstrap.GenesisManifest, deployment, configuration uint64) (mpa.ReferenceConfig, mpa.ReferencePolicy, error) {
+	fail := func(err error) (mpa.ReferenceConfig, mpa.ReferencePolicy, error) {
+		return mpa.ReferenceConfig{}, mpa.ReferencePolicy{}, err
 	}
 	if manifest == nil || len(raw) == 0 || len(raw) > 1<<20 {
 		return fail(errors.New("reference business configuration authority or bounded bytes unavailable"))
@@ -106,7 +106,7 @@ func resolveReferenceApplicationGenesis(raw []byte, manifest *bootstrap.GenesisM
 	if len(key) != ed25519.PublicKeySize || !ed25519.Verify(key, referenceApplicationGenesisSigningBytes(genesis), genesis.Signature) {
 		return fail(errors.New("reference business genesis authentication failed"))
 	}
-	policy, err := hotstuff.ReferenceDeterministicPolicy(genesis.Config)
+	policy, err := mpa.ReferenceDeterministicPolicy(genesis.Config)
 	if err != nil {
 		return fail(err)
 	}

@@ -2,7 +2,7 @@ package bootstrap
 
 import "testing"
 
-func TestParseEngineConfig_DefaultsForTask4Tuning(t *testing.T) {
+func TestParseEngineConfig_DefaultPipelineSettings(t *testing.T) {
 	cfg, err := ParseEngineConfig([]string{})
 	if err != nil {
 		t.Fatalf("parse defaults failed: %v", err)
@@ -92,6 +92,28 @@ func TestEngineConfigRequiresManifestForMultiNode(t *testing.T) {
 	}
 	if singleNode.RequiresManifest() {
 		t.Fatalf("single-node config should not require a manifest")
+	}
+}
+
+func TestSEAOptionsMatchExistingFlags(t *testing.T) {
+	parse := func(prefix string) *EngineConfig {
+		t.Helper()
+		cfg, err := ParseEngineConfig([]string{
+			prefix + "enabled", prefix + "policy=http", prefix + "interval-ms=2500",
+			prefix + "script=policy.json", prefix + "policy-url=http://127.0.0.1:18080/infer",
+			prefix + "trace-path=trace.jsonl",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cfg
+	}
+	current, previous := parse("-sea-"), parse("-adaptive-")
+	if *current != *previous || !current.AdaptiveEnabled || current.AdaptivePolicy != "http" {
+		t.Fatalf("different SEA settings: %+v and %+v", current, previous)
+	}
+	if _, err := ParseEngineConfig([]string{"-sea-enabled", "-sea-policy=scripted"}); err == nil {
+		t.Fatal("scripted SEA policy accepted without a script")
 	}
 }
 

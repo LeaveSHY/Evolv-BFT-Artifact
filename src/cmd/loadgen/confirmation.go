@@ -17,7 +17,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"evolvbft/evolvbft/consensus/hotstuff"
+	"evolvbft/evolvbft/consensus/mpa"
 	"evolvbft/evolvbft/types"
 )
 
@@ -29,7 +29,7 @@ func requestIdentity(body []byte) string {
 	return hex.EncodeToString(digest[:])
 }
 
-func readClientTrust(path string) (*hotstuff.ClientBatchVerifier, string, error) {
+func readClientTrust(path string) (*mpa.ClientBatchVerifier, string, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, "", err
@@ -39,11 +39,11 @@ func readClientTrust(path string) (*hotstuff.ClientBatchVerifier, string, error)
 	if err != nil || len(raw) > maxConfirmationBytes {
 		return nil, "", fmt.Errorf("unavailable or oversized client trust file")
 	}
-	var trust hotstuff.ClientBatchTrust
+	var trust mpa.ClientBatchTrust
 	if err := decodeConfirmationJSON(raw, &trust); err != nil {
 		return nil, "", err
 	}
-	verifier, err := hotstuff.NewClientBatchVerifier(trust)
+	verifier, err := mpa.NewClientBatchVerifier(trust)
 	digest := sha256.Sum256(raw)
 	return verifier, hex.EncodeToString(digest[:]), err
 }
@@ -66,7 +66,7 @@ type confirmationWork struct {
 }
 
 type completionCollector struct {
-	verifier              *hotstuff.ClientBatchVerifier
+	verifier              *mpa.ClientBatchVerifier
 	trustDigest           string
 	client                *http.Client
 	endpoints             []target
@@ -157,7 +157,7 @@ func (c *completionCollector) poll(task confirmationWork) {
 	ctx, cancel := context.WithTimeout(c.ctx, c.timeout)
 	defer cancel()
 	type candidate struct {
-		confirmation hotstuff.OriginalBatchConfirmation
+		confirmation mpa.OriginalBatchConfirmation
 		seen         map[uint64]bool
 	}
 	candidates := map[string]*candidate{}
@@ -180,11 +180,11 @@ func (c *completionCollector) poll(task confirmationWork) {
 			if resp.StatusCode != http.StatusOK || readErr != nil || len(raw) > maxConfirmationBytes {
 				continue
 			}
-			var bundle hotstuff.OriginalBatchConfirmation
+			var bundle mpa.OriginalBatchConfirmation
 			if decodeConfirmationJSON(raw, &bundle) != nil {
 				continue
 			}
-			if !hotstuff.SuccessfulPayloadResult(bundle.Proof.Result) {
+			if !mpa.SuccessfulPayloadResult(bundle.Proof.Result) {
 				continue
 			}
 			// A Byzantine response may include bad shares beside a valid one.
@@ -210,7 +210,7 @@ func (c *completionCollector) poll(task confirmationWork) {
 					entry.confirmation.Shares = append(entry.confirmation.Shares, share)
 				}
 				result, err := c.verifier.Verify(task.input, entry.confirmation)
-				if err != nil || !hotstuff.SuccessfulPayloadResult(result) {
+				if err != nil || !mpa.SuccessfulPayloadResult(result) {
 					continue
 				}
 				sort.Slice(entry.confirmation.Shares, func(i, j int) bool {
@@ -286,7 +286,7 @@ func verifyCompletionEventFile(path, trustPath string) (completionReplayReport, 
 	scanner := bufio.NewScanner(input)
 	scanner.Buffer(make([]byte, 65536), maxConfirmationBytes*2)
 	var verified uint64
-	var page *hotstuff.OriginalBatchPage
+	var page *mpa.OriginalBatchPage
 	var pageID string
 	line := 0
 	for scanner.Scan() {
@@ -330,7 +330,7 @@ func verifyCompletionEventFile(path, trustPath string) (completionReplayReport, 
 			event.ClientID == "" || event.Clock != event.ClientID+"/monotonic" {
 			return completionReplayReport{}, fmt.Errorf("event line %d: incomplete completion event", line)
 		}
-		var result hotstuff.OriginalBatchResult
+		var result mpa.OriginalBatchResult
 		if event.Confirmation != nil {
 			if event.BatchID != "" || event.BatchIndex != nil || event.BatchEvidence != nil {
 				return completionReplayReport{}, fmt.Errorf("event line %d: mixed completion evidence", line)
@@ -351,12 +351,12 @@ func verifyCompletionEventFile(path, trustPath string) (completionReplayReport, 
 			return completionReplayReport{}, fmt.Errorf("event line %d: original request identity mismatch", line)
 		}
 		digest := sha256.Sum256(result.Output)
-		if !hotstuff.SuccessfulPayloadResult(result) || event.ResultDigest != hex.EncodeToString(digest[:]) {
+		if !mpa.SuccessfulPayloadResult(result) || event.ResultDigest != hex.EncodeToString(digest[:]) {
 			return completionReplayReport{}, fmt.Errorf("event line %d: original completion proof rejected", line)
 		}
 		if event.OriginalRequestID != "" || event.OriginalPhase != "" || event.OriginalIdentitySchema != "" {
-			var output hotstuff.ReferenceResult
-			entry, decodeErr := hotstuff.DecodeReferenceEntry(result.Input)
+			var output mpa.ReferenceResult
+			entry, decodeErr := mpa.DecodeReferenceEntry(result.Input)
 			if json.Unmarshal(result.Output, &output) != nil || output.Effect == nil ||
 				event.OriginalPhase != "resolve" || decodeErr != nil || entry.Kind != "resolve" || entry.Open == nil ||
 				!matchesOriginalIdentity(event, output.Effect.Open) ||

@@ -4,7 +4,7 @@ import (
 	"errors"
 	"fmt"
 
-	"evolvbft/evolvbft/consensus/hotstuff"
+	"evolvbft/evolvbft/consensus/mpa"
 )
 
 // persistAndVerifyCertifiedStartupDecision is the sole release boundary for
@@ -14,24 +14,24 @@ import (
 // permit.  Duplicate records are harmless only when the durable journal
 // already contains the exact same record; VerifyReleasePermit remains the
 // final authority for the current vector.
-func persistAndVerifyCertifiedStartupDecision(store *hotstuff.FileStartupDecisionStore, vector hotstuff.StartupRecoveryVector, decision hotstuff.StartupRecoveryDecision) (bool, error) {
+func persistAndVerifyCertifiedStartupDecision(store *mpa.FileStartupDecisionStore, vector mpa.StartupRecoveryVector, decision mpa.StartupRecoveryDecision) (bool, error) {
 	if store == nil {
 		return false, errors.New("certified startup decision store is unavailable")
 	}
 	if vector.RequireApplication {
-		record, err := hotstuff.NewStartupDecisionRecordV2(vector, decision)
+		record, err := mpa.NewStartupDecisionRecordV2(vector, decision)
 		if err != nil {
 			return false, fmt.Errorf("build startup decision record: %w", err)
 		}
-		if err := store.AppendV2(record); err != nil && !errors.Is(err, hotstuff.ErrStartupDecisionDuplicate) {
+		if err := store.AppendV2(record); err != nil && !errors.Is(err, mpa.ErrStartupDecisionDuplicate) {
 			return false, fmt.Errorf("append startup decision record: %w", err)
 		}
 	} else {
-		record, err := hotstuff.NewStartupDecisionRecordV1(vector, decision)
+		record, err := mpa.NewStartupDecisionRecordV1(vector, decision)
 		if err != nil {
 			return false, fmt.Errorf("build startup decision record: %w", err)
 		}
-		if err := store.Append(record); err != nil && !errors.Is(err, hotstuff.ErrStartupDecisionDuplicate) {
+		if err := store.Append(record); err != nil && !errors.Is(err, mpa.ErrStartupDecisionDuplicate) {
 			return false, fmt.Errorf("append startup decision record: %w", err)
 		}
 	}
@@ -57,14 +57,14 @@ func persistAndVerifyCertifiedStartupDecision(store *hotstuff.FileStartupDecisio
 // certified process did not obtain a durable release permit.  This is used on
 // construction/recovery error paths that cannot assemble the complete vector;
 // a fenced record is still auditable and, importantly, cannot authorize voting.
-func ensureCertifiedStartupFence(store *hotstuff.FileStartupDecisionStore, vector hotstuff.StartupRecoveryVector, releaseVerified bool, cause error) error {
+func ensureCertifiedStartupFence(store *mpa.FileStartupDecisionStore, vector mpa.StartupRecoveryVector, releaseVerified bool, cause error) error {
 	if releaseVerified {
 		return nil
 	}
 	if cause == nil {
 		cause = errors.New("certified startup release was not verified")
 	}
-	decision := hotstuff.StartupRecoveryDecision{
+	decision := mpa.StartupRecoveryDecision{
 		FenceCode: "startup.unreleased",
 		Cause:     cause,
 	}

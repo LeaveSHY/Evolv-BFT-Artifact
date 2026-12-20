@@ -6,8 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"evolvbft/evolvbft/consensus/dmr"
 	"evolvbft/evolvbft/consensus/gbc"
-	"evolvbft/evolvbft/consensus/reconfig"
 	"evolvbft/evolvbft/storage"
 	"evolvbft/evolvbft/types"
 )
@@ -211,9 +211,9 @@ func TestG3CStateSyncCertificateMutationMatrix(t *testing.T) {
 }
 
 type g3cActivationFixture struct {
-	request        reconfig.ActivationRequest
+	request        dmr.ActivationRequest
 	authorityState []byte
-	cuts           []reconfig.CertifiedLaneCut
+	cuts           []dmr.CertifiedLaneCut
 	digest         [32]byte
 }
 
@@ -226,7 +226,7 @@ func g3cActivationFixtureForTest(t *testing.T) g3cActivationFixture {
 		}
 	}
 	target := types.NewValidatorSet(11, validators)
-	request := reconfig.ActivationRequest{
+	request := dmr.ActivationRequest{
 		CommittedBlockHash: g3cDigest("ordered-block"), ActivationRank: 9, ActivationHeight: 4,
 		TransitionVersion: 2, OldConfigID: 10, NewConfigID: 11,
 		Lanes: []uint64{0, 1}, OldMembers: []uint64{1, 2, 3, 4}, NewMembers: []uint64{1, 2, 3, 4},
@@ -239,16 +239,16 @@ func g3cActivationFixtureForTest(t *testing.T) g3cActivationFixture {
 	if err := request.Validate(); err != nil {
 		t.Fatalf("build activation request: %v", err)
 	}
-	transition := reconfig.Transition{
+	transition := dmr.Transition{
 		Version: request.TransitionVersion, OldConfigID: request.OldConfigID, NewConfigID: request.NewConfigID,
 		OldMembers: append([]uint64(nil), request.OldMembers...), NewMembers: append([]uint64(nil), request.NewMembers...),
 	}
-	transitionDigest := reconfig.CanonicalTransitionDigest(transition)
-	cuts := make([]reconfig.CertifiedLaneCut, 0, len(request.Lanes))
+	transitionDigest := dmr.CanonicalTransitionDigest(transition)
+	cuts := make([]dmr.CertifiedLaneCut, 0, len(request.Lanes))
 	for _, lane := range request.Lanes {
 		oldDomain := types.SigningDomain{DeploymentVersion: 1, ConfigID: 10, Epoch: 10, Lane: lane}
 		newDomain := types.SigningDomain{DeploymentVersion: 1, ConfigID: 11, Epoch: 11, Lane: lane}
-		cut := reconfig.CertifiedLaneCut{
+		cut := dmr.CertifiedLaneCut{
 			Lane: lane, CommittedHeight: 4, CommittedBlockHash: g3cDigest("cut-block"),
 			OldDomain: oldDomain, NewDomain: newDomain, ClosingCertificateDigest: transitionDigest[:],
 			StateRoot: g3cDigest("cut-state-root"), SnapshotDigest: g3cDigest("cut-snapshot"),
@@ -260,14 +260,14 @@ func g3cActivationFixtureForTest(t *testing.T) g3cActivationFixture {
 		cuts = append(cuts, cut)
 	}
 	authorityState := []byte(`{"authority_version":11,"g3c":true}`)
-	digest, err := reconfig.CanonicalMembershipTransitionDigest(request, authorityState, cuts)
+	digest, err := dmr.CanonicalMembershipTransitionDigest(request, authorityState, cuts)
 	if err != nil {
 		t.Fatalf("build canonical membership payload: %v", err)
 	}
 	return g3cActivationFixture{request: request, authorityState: authorityState, cuts: cuts, digest: digest}
 }
 
-func g3cCloneActivationRequest(request reconfig.ActivationRequest) reconfig.ActivationRequest {
+func g3cCloneActivationRequest(request dmr.ActivationRequest) dmr.ActivationRequest {
 	clone := request
 	clone.CommittedBlockHash = append([]byte(nil), request.CommittedBlockHash...)
 	clone.Lanes = append([]uint64(nil), request.Lanes...)
@@ -288,8 +288,8 @@ func g3cCloneActivationRequest(request reconfig.ActivationRequest) reconfig.Acti
 	return clone
 }
 
-func g3cCloneLaneCuts(cuts []reconfig.CertifiedLaneCut) []reconfig.CertifiedLaneCut {
-	clone := make([]reconfig.CertifiedLaneCut, len(cuts))
+func g3cCloneLaneCuts(cuts []dmr.CertifiedLaneCut) []dmr.CertifiedLaneCut {
+	clone := make([]dmr.CertifiedLaneCut, len(cuts))
 	for i, cut := range cuts {
 		clone[i] = cut
 		clone[i].CommittedBlockHash = append([]byte(nil), cut.CommittedBlockHash...)
@@ -310,59 +310,59 @@ func TestG3CActivationMembershipPayloadMutationMatrix(t *testing.T) {
 	base := g3cActivationFixtureForTest(t)
 	cases := []struct {
 		name           string
-		mutate         func(*reconfig.ActivationRequest, []byte, []reconfig.CertifiedLaneCut)
+		mutate         func(*dmr.ActivationRequest, []byte, []dmr.CertifiedLaneCut)
 		wantErr        bool
 		wantSameDigest bool
 	}{
 		{
 			name: "lane-order-permutation",
-			mutate: func(request *reconfig.ActivationRequest, _ []byte, _ []reconfig.CertifiedLaneCut) {
+			mutate: func(request *dmr.ActivationRequest, _ []byte, _ []dmr.CertifiedLaneCut) {
 				request.Lanes[0], request.Lanes[1] = request.Lanes[1], request.Lanes[0]
 			},
 			wantSameDigest: true,
 		},
 		{
 			name: "ordered-block-hash",
-			mutate: func(request *reconfig.ActivationRequest, _ []byte, _ []reconfig.CertifiedLaneCut) {
+			mutate: func(request *dmr.ActivationRequest, _ []byte, _ []dmr.CertifiedLaneCut) {
 				request.CommittedBlockHash[0] ^= 1
 			},
 		},
 		{
 			name: "authority-state",
-			mutate: func(_ *reconfig.ActivationRequest, authorityState []byte, _ []reconfig.CertifiedLaneCut) {
+			mutate: func(_ *dmr.ActivationRequest, authorityState []byte, _ []dmr.CertifiedLaneCut) {
 				authorityState[0] ^= 1
 			},
 		},
 		{
 			name: "lane-state-root",
-			mutate: func(_ *reconfig.ActivationRequest, _ []byte, cuts []reconfig.CertifiedLaneCut) {
+			mutate: func(_ *dmr.ActivationRequest, _ []byte, cuts []dmr.CertifiedLaneCut) {
 				cuts[0].StateRoot[0] ^= 1
 			},
 		},
 		{
 			name: "unrequested-lane",
-			mutate: func(_ *reconfig.ActivationRequest, _ []byte, cuts []reconfig.CertifiedLaneCut) {
+			mutate: func(_ *dmr.ActivationRequest, _ []byte, cuts []dmr.CertifiedLaneCut) {
 				cuts[0].Lane = 2
 			},
 			wantErr: true,
 		},
 		{
 			name: "activation-rank-height-binding",
-			mutate: func(request *reconfig.ActivationRequest, _ []byte, _ []reconfig.CertifiedLaneCut) {
+			mutate: func(request *dmr.ActivationRequest, _ []byte, _ []dmr.CertifiedLaneCut) {
 				request.ActivationRank++
 			},
 			wantErr: true,
 		},
 		{
 			name: "non-unit-successor-power",
-			mutate: func(request *reconfig.ActivationRequest, _ []byte, _ []reconfig.CertifiedLaneCut) {
+			mutate: func(request *dmr.ActivationRequest, _ []byte, _ []dmr.CertifiedLaneCut) {
 				request.TargetValidatorSet.Validators[1].Power = 2
 			},
 			wantErr: true,
 		},
 		{
 			name: "successor-membership",
-			mutate: func(request *reconfig.ActivationRequest, _ []byte, _ []reconfig.CertifiedLaneCut) {
+			mutate: func(request *dmr.ActivationRequest, _ []byte, _ []dmr.CertifiedLaneCut) {
 				request.NewMembers = append(request.NewMembers, 5)
 			},
 			wantErr: true,
@@ -375,7 +375,7 @@ func TestG3CActivationMembershipPayloadMutationMatrix(t *testing.T) {
 			authorityState := append([]byte(nil), base.authorityState...)
 			cuts := g3cCloneLaneCuts(base.cuts)
 			testCase.mutate(&request, authorityState, cuts)
-			candidate, err := reconfig.CanonicalMembershipTransitionDigest(request, authorityState, cuts)
+			candidate, err := dmr.CanonicalMembershipTransitionDigest(request, authorityState, cuts)
 			if (err != nil) != testCase.wantErr {
 				t.Fatalf("mutation error=%v, want error=%v", err, testCase.wantErr)
 			}

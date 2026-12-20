@@ -12,22 +12,22 @@ import (
 
 	"go.dedis.ch/kyber/v3"
 
-	"evolvbft/evolvbft/adaptive"
-	"evolvbft/evolvbft/consensus/hotstuff"
+	"evolvbft/evolvbft/consensus/mpa"
 	"evolvbft/evolvbft/hydra"
 	"evolvbft/evolvbft/membership"
 	"evolvbft/evolvbft/network/libp2p"
+	"evolvbft/evolvbft/sea"
 	"evolvbft/evolvbft/types"
 )
 
-func installCommittedValidatorSet(newValSet *types.ValidatorSet, transitions []*types.EpochTransition, memberMgr *membership.MembershipManager, engines []*hotstuff.Engine, net *libp2p.P2PNetwork, topicBase string, hydraMgr *hydra.HydraManager, ledgers ...*adaptive.DeploymentFaultLedger) error {
+func installCommittedValidatorSet(newValSet *types.ValidatorSet, transitions []*types.EpochTransition, memberMgr *membership.MembershipManager, engines []*mpa.Engine, net *libp2p.P2PNetwork, topicBase string, hydraMgr *hydra.HydraManager, ledgers ...*sea.DeploymentFaultLedger) error {
 	if newValSet == nil {
 		return fmt.Errorf("validator set is nil")
 	}
 	if memberMgr == nil {
 		return fmt.Errorf("membership manager is nil")
 	}
-	var deploymentLedger *adaptive.DeploymentFaultLedger
+	var deploymentLedger *sea.DeploymentFaultLedger
 	if len(ledgers) > 1 {
 		return fmt.Errorf("multiple deployment ledgers supplied")
 	}
@@ -47,7 +47,7 @@ func installCommittedValidatorSet(newValSet *types.ValidatorSet, transitions []*
 		if validator == nil || len(validator.VRFPublicKey) == 0 {
 			continue
 		}
-		pubKey, err := hotstuff.DecodeVRFPublicKey(validator.VRFPublicKey)
+		pubKey, err := mpa.DecodeVRFPublicKey(validator.VRFPublicKey)
 		if err != nil {
 			return fmt.Errorf("decode vrf pubkey for validator %d: %w", validatorID, err)
 		}
@@ -117,7 +117,7 @@ func installCommittedValidatorSet(newValSet *types.ValidatorSet, transitions []*
 			}
 		}
 	}
-	var candidateLedger *adaptive.DeploymentFaultLedger
+	var candidateLedger *sea.DeploymentFaultLedger
 	if deploymentLedger != nil && currentConfig != nil && !bytes.Equal(currentConfig.Hash(), targetConfig.Hash()) {
 		if len(transitions) != 1 || transitions[0] == nil {
 			return fmt.Errorf("certified deployment ledger requires exactly one identity-bound transition per installation, got %d", len(transitions))
@@ -214,7 +214,7 @@ func installCommittedValidatorSet(newValSet *types.ValidatorSet, transitions []*
 	return nil
 }
 
-func acquireEngineInstallationBarrier(engines []*hotstuff.Engine) (*hotstuff.ValidatorSetInstallationBarrier, error) {
+func acquireEngineInstallationBarrier(engines []*mpa.Engine) (*mpa.ValidatorSetInstallationBarrier, error) {
 	hasEngine := false
 	for _, engine := range engines {
 		if engine != nil {
@@ -225,7 +225,7 @@ func acquireEngineInstallationBarrier(engines []*hotstuff.Engine) (*hotstuff.Val
 	if !hasEngine {
 		return nil, nil
 	}
-	barrier, err := hotstuff.BeginValidatorSetInstallation(engines)
+	barrier, err := mpa.BeginValidatorSetInstallation(engines)
 	if err != nil {
 		return nil, fmt.Errorf("acquire atomic engine installation barrier: %w", err)
 	}

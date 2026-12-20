@@ -3,8 +3,8 @@ package integration
 import (
 	"testing"
 
-	"evolvbft/evolvbft/adaptive"
 	"evolvbft/evolvbft/consensus/gbc"
+	"evolvbft/evolvbft/sea"
 	"evolvbft/evolvbft/trust"
 )
 
@@ -76,11 +76,11 @@ func TestPipeline_RecordsConfigVersionOnReconfig(t *testing.T) {
 	if len(snap) < 2 {
 		t.Fatalf("expected genesis + at least one committed version, got %d", len(snap))
 	}
-	if snap[0].Status != adaptive.StatusCommitted || snap[0].VersionID != 0 {
+	if snap[0].Status != sea.StatusCommitted || snap[0].VersionID != 0 {
 		t.Fatalf("genesis must be committed v0, got v%d %s", snap[0].VersionID, snap[0].Status)
 	}
 	last := snap[len(snap)-1]
-	if last.Status != adaptive.StatusCommitted {
+	if last.Status != sea.StatusCommitted {
 		t.Fatalf("recorded version must be COMMITTED, got %s", last.Status)
 	}
 	// A committed version must never sit below the BFT safety floor Phi >= 0.
@@ -123,7 +123,7 @@ func TestPipeline_EvaluateAndRollback_RestoresSafeConfig(t *testing.T) {
 	pipe.versionChain.AppendCommitted(driftParams, 0, 1) // phi=0 marks it unsafe
 
 	// A safety regression is observed (Phi < 0 -> trigger R1).
-	rolledBack, target, err := pipe.EvaluateAndRollback(5, adaptive.ObservedSafety{Phi: -1})
+	rolledBack, target, err := pipe.EvaluateAndRollback(5, sea.ObservedSafety{Phi: -1})
 	if err != nil {
 		t.Fatalf("EvaluateAndRollback returned error: %v", err)
 	}
@@ -143,7 +143,7 @@ func TestPipeline_EvaluateAndRollback_RestoresSafeConfig(t *testing.T) {
 	// The effective config is now a ROLLEDBACK version restoring the safe ancestor.
 	chain := pipe.VersionChainSnapshot()
 	tail := chain[len(chain)-1]
-	if tail.Status != adaptive.StatusRolledBack {
+	if tail.Status != sea.StatusRolledBack {
 		t.Fatalf("latest version must be ROLLEDBACK, got %s", tail.Status)
 	}
 	// Instance membership is restored to the safe ancestor value.
@@ -190,7 +190,7 @@ func TestPipeline_RollbackPublishFailure_NoApply(t *testing.T) {
 	validatorsBefore := pipe.instances[0].ValidatorCount
 
 	// Trigger a rollback, but the GBC publish will fail.
-	rolledBack, _, err := pipe.EvaluateAndRollback(3, adaptive.ObservedSafety{Phi: -1})
+	rolledBack, _, err := pipe.EvaluateAndRollback(3, sea.ObservedSafety{Phi: -1})
 	if err == nil {
 		t.Fatalf("expected publish failure error from EvaluateAndRollback")
 	}

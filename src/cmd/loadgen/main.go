@@ -29,7 +29,7 @@ import (
 	"time"
 
 	"evolvbft/evolvbft/admincap"
-	"evolvbft/evolvbft/consensus/hotstuff"
+	"evolvbft/evolvbft/consensus/mpa"
 )
 
 type config struct {
@@ -63,24 +63,24 @@ func requestPayload(base []byte, sequence uint64) []byte {
 }
 
 type requestEvent struct {
-	OriginalRequestID      string                              `json:"original_request_id,omitempty"`
-	OriginalPhase          string                              `json:"original_phase,omitempty"`
-	OriginalIdentitySchema string                              `json:"original_identity_schema,omitempty"`
-	RequestID              string                              `json:"request_id"`
-	ClientID               string                              `json:"client_id"`
-	Clock                  string                              `json:"clock_source"`
-	InputDigest            string                              `json:"input_digest"`
-	Kind                   string                              `json:"event_kind"`
-	SubmitTS               float64                             `json:"submit_ts"`
-	ReceivedTS             float64                             `json:"received_ts,omitempty"`
-	HTTPStatus             int                                 `json:"http_status,omitempty"`
-	Failure                string                              `json:"failure,omitempty"`
-	CommitTS               float64                             `json:"commit_ts,omitempty"`
-	ResultDigest           string                              `json:"result_digest,omitempty"`
-	Confirmation           *hotstuff.OriginalBatchConfirmation `json:"confirmation,omitempty"`
-	BatchEvidence          *hotstuff.OriginalBatchPage         `json:"batch_evidence,omitempty"`
-	BatchID                string                              `json:"batch_id,omitempty"`
-	BatchIndex             *uint64                             `json:"batch_index,omitempty"`
+	OriginalRequestID      string                         `json:"original_request_id,omitempty"`
+	OriginalPhase          string                         `json:"original_phase,omitempty"`
+	OriginalIdentitySchema string                         `json:"original_identity_schema,omitempty"`
+	RequestID              string                         `json:"request_id"`
+	ClientID               string                         `json:"client_id"`
+	Clock                  string                         `json:"clock_source"`
+	InputDigest            string                         `json:"input_digest"`
+	Kind                   string                         `json:"event_kind"`
+	SubmitTS               float64                        `json:"submit_ts"`
+	ReceivedTS             float64                        `json:"received_ts,omitempty"`
+	HTTPStatus             int                            `json:"http_status,omitempty"`
+	Failure                string                         `json:"failure,omitempty"`
+	CommitTS               float64                        `json:"commit_ts,omitempty"`
+	ResultDigest           string                         `json:"result_digest,omitempty"`
+	Confirmation           *mpa.OriginalBatchConfirmation `json:"confirmation,omitempty"`
+	BatchEvidence          *mpa.OriginalBatchPage         `json:"batch_evidence,omitempty"`
+	BatchID                string                         `json:"batch_id,omitempty"`
+	BatchIndex             *uint64                        `json:"batch_index,omitempty"`
 }
 
 type eventLog struct {

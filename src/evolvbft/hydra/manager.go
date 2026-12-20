@@ -9,7 +9,7 @@ import (
 	"sort"
 	"sync"
 
-	"evolvbft/evolvbft/consensus/reconfig"
+	"evolvbft/evolvbft/consensus/dmr"
 	"evolvbft/evolvbft/types"
 )
 
@@ -310,11 +310,11 @@ func (hm *HM) GetClarity(requestHash string) (configID uint64, validators map[ui
 // coordinator.
 func (hm *HM) InstallCommittedConfigurationWithPermit(
 	config *types.Configuration,
-	record reconfig.ClusterActivationRecord,
-	permit reconfig.CertifiedInstallPermit,
+	record dmr.ClusterActivationRecord,
+	permit dmr.CertifiedInstallPermit,
 	recovering bool,
 ) error {
-	if err := reconfig.ValidateCertifiedInstallPermit(permit, record, recovering); err != nil {
+	if err := dmr.ValidateCertifiedInstallPermit(permit, record, recovering); err != nil {
 		return err
 	}
 	if hm == nil || config == nil || record.Request.TargetValidatorSet == nil || !bytes.Equal(config.Hash(), record.Request.TargetValidatorSet.Hash()) {

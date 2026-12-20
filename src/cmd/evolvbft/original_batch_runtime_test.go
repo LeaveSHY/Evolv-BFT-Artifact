@@ -13,7 +13,7 @@ import (
 	"testing"
 
 	"evolvbft/evolvbft/bootstrap"
-	"evolvbft/evolvbft/consensus/hotstuff"
+	"evolvbft/evolvbft/consensus/mpa"
 	"evolvbft/evolvbft/crypto"
 	"evolvbft/evolvbft/types"
 )
@@ -23,17 +23,17 @@ func originalRuntimeGenesis(t *testing.T, path string) (*bootstrap.EngineConfig,
 	operator := ed25519.NewKeyFromSeed(bytes.Repeat([]byte{61}, ed25519.SeedSize))
 	actor := ed25519.NewKeyFromSeed(bytes.Repeat([]byte{62}, ed25519.SeedSize))
 	key := actor.Public().(ed25519.PublicKey)
-	config := hotstuff.ReferenceConfig{Domain: 7, Selector: hotstuff.ReferencePayloadDigest([]byte("all-current-v1")), Detector: []byte("byte-sum-v1"), Width: 2, Threshold: 1000,
-		Genesis:      []hotstuff.ReferenceLineage{{Group: 1, Device: 3, Credential: 1, Generation: 1}},
-		Users:        []hotstuff.ReferenceUserKey{{Domain: 7, Group: 1, Device: 3, Credential: 1, Key: key}},
-		Groups:       []hotstuff.ReferenceGroupAuthority{{Group: 1, Observer: 5, Adapter: 6, ObserverKey: key, AdapterKey: key, Policy: bytes.Repeat([]byte{5}, 32)}},
-		RecoveryKeys: []hotstuff.ReferenceRecoveryAuthority{{Group: 1, Device: 3, Key: key}}}
-	digest, err := hotstuff.ReferenceConfigurationDigest(config)
+	config := mpa.ReferenceConfig{Domain: 7, Selector: mpa.ReferencePayloadDigest([]byte("all-current-v1")), Detector: []byte("byte-sum-v1"), Width: 2, Threshold: 1000,
+		Genesis:      []mpa.ReferenceLineage{{Group: 1, Device: 3, Credential: 1, Generation: 1}},
+		Users:        []mpa.ReferenceUserKey{{Domain: 7, Group: 1, Device: 3, Credential: 1, Key: key}},
+		Groups:       []mpa.ReferenceGroupAuthority{{Group: 1, Observer: 5, Adapter: 6, ObserverKey: key, AdapterKey: key, Policy: bytes.Repeat([]byte{5}, 32)}},
+		RecoveryKeys: []mpa.ReferenceRecoveryAuthority{{Group: 1, Device: 3, Key: key}}}
+	digest, err := mpa.ReferenceConfigurationDigest(config)
 	if err != nil {
 		t.Fatal(err)
 	}
-	contract := hotstuff.BatchExecutionContract{Version: 3, Domains: []types.SigningDomain{{DeploymentVersion: 4, ConfigID: 2, Epoch: 2, Lane: 0}}, PolicyVersion: 1, Generation: 1, FirstRank: 1,
-		Handler: hotstuff.ReferenceBatchHandler, Schema: hotstuff.ReferenceBatchSchema, Cap: 4, ReferenceConfiguration: digest,
+	contract := mpa.BatchExecutionContract{Version: 3, Domains: []types.SigningDomain{{DeploymentVersion: 4, ConfigID: 2, Epoch: 2, Lane: 0}}, PolicyVersion: 1, Generation: 1, FirstRank: 1,
+		Handler: mpa.ReferenceBatchHandler, Schema: mpa.ReferenceBatchSchema, Cap: 4, ReferenceConfiguration: digest,
 		RecordTypes: []string{"open", "resolve", "leave", "rejoin", "rotate", "recover", "remove", "invalid"}, BaseCharge: 1}
 	genesis := originalBatchGenesis{Version: 1, DeploymentVersion: 4, ConfigVersion: 2, IssuerKeyID: "operator", Config: config, Contract: contract}
 	genesis.Signature = ed25519.Sign(operator, originalBatchGenesisSigningBytes(genesis))
@@ -99,13 +99,13 @@ func TestOriginalRuntimeFullProposalToDurableClientProof(t *testing.T) {
 		roster[id] = key.Public().(ed25519.PublicKey)
 		validators[id] = &types.Validator{ID: id, PublicKey: roster[id], Power: 1, IsActive: true}
 	}
-	trust, err := hotstuff.NewClientBatchVerifier(hotstuff.ClientBatchTrust{Contract: genesis.Contract, Roster: roster, FaultBound: 1})
+	trust, err := mpa.NewClientBatchVerifier(mpa.ClientBatchTrust{Contract: genesis.Contract, Roster: roster, FaultBound: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
-	var combined hotstuff.OriginalBatchConfirmation
-	var combinedPage hotstuff.OriginalBatchPage
-	var combinedEmpty hotstuff.OriginalBatchPage
+	var combined mpa.OriginalBatchConfirmation
+	var combinedPage mpa.OriginalBatchPage
+	var combinedEmpty mpa.OriginalBatchPage
 	var originalResolve []byte
 	var originalOpen []byte
 	var block *types.Block
@@ -116,19 +116,19 @@ func TestOriginalRuntimeFullProposalToDurableClientProof(t *testing.T) {
 			t.Fatal(err)
 		}
 		if block == nil {
-			open := hotstuff.ReferenceOpen{Subject: hotstuff.ReferenceSubject{Domain: 7, Group: 1, Device: 3, Generation: 1, Credential: 1}, Purpose: "payload", Payload: []byte("actual-business-payload"),
+			open := mpa.ReferenceOpen{Subject: mpa.ReferenceSubject{Domain: 7, Group: 1, Device: 3, Generation: 1, Credential: 1}, Purpose: "payload", Payload: []byte("actual-business-payload"),
 				Selector: genesis.Config.Selector, Root: application.InitialApplicationStateRoot(), Deadline: 10}
-			open.PayloadDigest = hotstuff.ReferencePayloadDigest(open.Payload)
-			open.Challenge = hotstuff.ReferenceOpenChallenge(open)
-			entry := hotstuff.ReferenceEntry{Version: 1, Kind: "open", Open: &open}
-			data, _ := hotstuff.ReferenceSigningBytes(entry)
+			open.PayloadDigest = mpa.ReferencePayloadDigest(open.Payload)
+			open.Challenge = mpa.ReferenceOpenChallenge(open)
+			entry := mpa.ReferenceEntry{Version: 1, Kind: "open", Open: &open}
+			data, _ := mpa.ReferenceSigningBytes(entry)
 			entry.Signature = ed25519.Sign(actor, data)
-			one, _ := hotstuff.EncodeReferenceEntry(entry)
+			one, _ := mpa.EncodeReferenceEntry(entry)
 			originalOpen = bytes.Clone(one)
-			entry = hotstuff.ReferenceEntry{Version: 1, Kind: "resolve", Open: &open, Value: &hotstuff.ReferenceValue{Bytes: []byte{1}, PayloadDigest: open.PayloadDigest, Observer: 5}}
-			data, _ = hotstuff.ReferenceSigningBytes(entry)
+			entry = mpa.ReferenceEntry{Version: 1, Kind: "resolve", Open: &open, Value: &mpa.ReferenceValue{Bytes: []byte{1}, PayloadDigest: open.PayloadDigest, Observer: 5}}
+			data, _ = mpa.ReferenceSigningBytes(entry)
 			entry.Value.Signature = ed25519.Sign(actor, data)
-			originalResolve, err = hotstuff.EncodeReferenceEntry(entry)
+			originalResolve, err = mpa.EncodeReferenceEntry(entry)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -154,12 +154,12 @@ func TestOriginalRuntimeFullProposalToDurableClientProof(t *testing.T) {
 			block.Timestamp = 1
 			block.Hash = block.ComputeHash()
 		}
-		store, err := hotstuff.NewFileReceiptStore(filepath.Join(path, "executor"), 1)
+		store, err := mpa.NewFileReceiptStore(filepath.Join(path, "executor"), 1)
 		if err != nil {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { _ = store.Close() })
-		executor, err := hotstuff.NewFreshBatchExecutor(types.NewValidatorSet(2, validators), store, application, func(*types.Block, uint64, *types.ValidatorSet, []*types.EpochTransition) error {
+		executor, err := mpa.NewFreshBatchExecutor(types.NewValidatorSet(2, validators), store, application, func(*types.Block, uint64, *types.ValidatorSet, []*types.EpochTransition) error {
 			return errors.New("ordinary execution only")
 		})
 		if err != nil {
@@ -189,7 +189,7 @@ func TestOriginalRuntimeFullProposalToDurableClientProof(t *testing.T) {
 		if get(url).Code != http.StatusNotFound {
 			t.Fatal("unexecuted prefix produced completion proof")
 		}
-		output := hotstuff.InstanceOutput{InstanceID: 0, Rank: 1, LocalHeight: 1, Block: block, BlockHash: block.Hash}
+		output := mpa.InstanceOutput{InstanceID: 0, Rank: 1, LocalHeight: 1, Block: block, BlockHash: block.Hash}
 		applied, err := applyOrderedOutput(output, executor)
 		if err != nil {
 			t.Fatal(err)
@@ -201,11 +201,11 @@ func TestOriginalRuntimeFullProposalToDurableClientProof(t *testing.T) {
 			t.Fatal(err)
 		}
 		response := get(url)
-		var bundle hotstuff.OriginalBatchConfirmation
+		var bundle mpa.OriginalBatchConfirmation
 		if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &bundle) != nil || len(bundle.Shares) != 1 {
 			t.Fatal("durable original proof unavailable", response.Code, response.Body.String())
 		}
-		if trust.VerifyShare(originalResolve, bundle, bundle.Shares[0]) != nil || !hotstuff.SuccessfulPayloadResult(bundle.Proof.Result) {
+		if trust.VerifyShare(originalResolve, bundle, bundle.Shares[0]) != nil || !mpa.SuccessfulPayloadResult(bundle.Proof.Result) {
 			t.Fatal("real original completion share rejected")
 		}
 		if id == 1 {
@@ -223,12 +223,12 @@ func TestOriginalRuntimeFullProposalToDurableClientProof(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		reopenedStore, err := hotstuff.NewFileReceiptStore(filepath.Join(path, "executor"), 1)
+		reopenedStore, err := mpa.NewFileReceiptStore(filepath.Join(path, "executor"), 1)
 		if err != nil {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { _ = reopenedStore.Close() })
-		reopenedExecutor, err := hotstuff.NewFreshBatchExecutor(types.NewValidatorSet(2, validators), reopenedStore, reopenedApp,
+		reopenedExecutor, err := mpa.NewFreshBatchExecutor(types.NewValidatorSet(2, validators), reopenedStore, reopenedApp,
 			func(*types.Block, uint64, *types.ValidatorSet, []*types.EpochTransition) error {
 				return errors.New("ordinary execution only")
 			})
@@ -248,11 +248,11 @@ func TestOriginalRuntimeFullProposalToDurableClientProof(t *testing.T) {
 		}
 		page := get("/tx/batch?rank=1&position=0")
 		var batch originalBatchPage
-		if page.Code != http.StatusOK || json.Unmarshal(page.Body.Bytes(), &batch) != nil || len(batch.Results) != 3 || hotstuff.SuccessfulPayloadResult(batch.Results[2]) {
+		if page.Code != http.StatusOK || json.Unmarshal(page.Body.Bytes(), &batch) != nil || len(batch.Results) != 3 || mpa.SuccessfulPayloadResult(batch.Results[2]) {
 			t.Fatal("batch read lost duplicate/no-op outcome")
 		}
 		attested := get("/tx/batch-signature?rank=1&position=0")
-		var attestation hotstuff.OriginalBatchAttestation
+		var attestation mpa.OriginalBatchAttestation
 		if attested.Code != http.StatusOK || json.Unmarshal(attested.Body.Bytes(), &attestation) != nil || len(attestation.Shares) != 1 ||
 			trust.VerifyAttestationShare(attestation.Descriptor, attestation.Shares[0]) != nil || bytes.Contains(attested.Body.Bytes(), []byte(`"results":`)) {
 			t.Fatal("read-only original batch signature unavailable")
@@ -264,7 +264,7 @@ func TestOriginalRuntimeFullProposalToDurableClientProof(t *testing.T) {
 		}
 		// An ordered empty rank must carry original execution evidence too. The
 		// next real rank cannot bypass a gap in this executor's complete prefix.
-		empty := hotstuff.InstanceOutput{InstanceID: 0, Rank: 2, LocalHeight: 2, IsNil: true}
+		empty := mpa.InstanceOutput{InstanceID: 0, Rank: 2, LocalHeight: 2, IsNil: true}
 		if _, err := applyOrderedOutput(empty, reopenedExecutor); err != nil {
 			t.Fatal("original empty rank did not persist", err)
 		}
@@ -287,7 +287,7 @@ func TestOriginalRuntimeFullProposalToDurableClientProof(t *testing.T) {
 		}
 		later.Height = 3
 		later.Hash = later.ComputeHash()
-		laterOutput := hotstuff.InstanceOutput{InstanceID: 0, Rank: 3, LocalHeight: 3, Block: &later, BlockHash: later.Hash}
+		laterOutput := mpa.InstanceOutput{InstanceID: 0, Rank: 3, LocalHeight: 3, Block: &later, BlockHash: later.Hash}
 		if _, err := applyOrderedOutput(laterOutput, reopenedExecutor); err != nil {
 			t.Fatal("ordinary rank after empty rank failed", err)
 		}
@@ -302,7 +302,7 @@ func TestOriginalRuntimeFullProposalToDurableClientProof(t *testing.T) {
 		t.Fatal("empty original page from two durable executors rejected")
 	}
 	result, err := trust.Verify(originalResolve, combined)
-	if err != nil || !hotstuff.SuccessfulPayloadResult(result) {
+	if err != nil || !mpa.SuccessfulPayloadResult(result) {
 		t.Fatal("two independent original execution witnesses did not verify", err)
 	}
 	// Export only original public records, after two real local executions and
@@ -312,7 +312,7 @@ func TestOriginalRuntimeFullProposalToDurableClientProof(t *testing.T) {
 		if err := os.MkdirAll(export, 0700); err != nil {
 			t.Fatal(err)
 		}
-		clientTrust := hotstuff.ClientBatchTrust{Contract: genesis.Contract, Roster: roster, FaultBound: 1}
+		clientTrust := mpa.ClientBatchTrust{Contract: genesis.Contract, Roster: roster, FaultBound: 1}
 		for name, value := range map[string]any{"client-trust.json": clientTrust, "original-page.json": combinedPage} {
 			raw, err := json.Marshal(value)
 			if err != nil {

@@ -8,16 +8,16 @@ import (
 	"path/filepath"
 	"testing"
 
-	"evolvbft/evolvbft/consensus/hotstuff"
+	"evolvbft/evolvbft/consensus/mpa"
 )
 
 func TestDecodeGlobalOrdererSafetyTraceReadsDurableFrames(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "orderer.wal")
-	store, err := hotstuff.NewFileGlobalOrdererStore(path)
+	store, err := mpa.NewFileGlobalOrdererStore(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Append(hotstuff.GlobalOrdererWALRecord{Event: "init", NumInstances: 2, InitialRank: 2}); err != nil {
+	if err := store.Append(mpa.GlobalOrdererWALRecord{Event: "init", NumInstances: 2, InitialRank: 2}); err != nil {
 		t.Fatal(err)
 	}
 	events, err := DecodeGlobalOrdererSafetyTrace(path)
@@ -36,11 +36,11 @@ func TestDecodeGlobalOrdererSafetyTraceUsesStableLogicalSourceID(t *testing.T) {
 	write := func(t *testing.T) []CanonicalSafetyEventV1 {
 		t.Helper()
 		path := filepath.Join(t.TempDir(), "nested", "orderer.wal")
-		store, err := hotstuff.NewFileGlobalOrdererStore(path)
+		store, err := mpa.NewFileGlobalOrdererStore(path)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := store.Append(hotstuff.GlobalOrdererWALRecord{Event: "init", NumInstances: 2, InitialRank: 2}); err != nil {
+		if err := store.Append(mpa.GlobalOrdererWALRecord{Event: "init", NumInstances: 2, InitialRank: 2}); err != nil {
 			t.Fatal(err)
 		}
 		events, err := DecodeGlobalOrdererSafetyTrace(path)
@@ -62,7 +62,7 @@ func TestDecodeGlobalOrdererSafetyTraceUsesStableLogicalSourceID(t *testing.T) {
 }
 
 func TestDecodeGlobalOrdererSafetyTraceWithSourceUsesTypedLogicalSource(t *testing.T) {
-	path, _ := writeGlobalOrdererTraceWAL(t, hotstuff.GlobalOrdererWALRecord{Event: "init", NumInstances: 2, InitialRank: 2})
+	path, _ := writeGlobalOrdererTraceWAL(t, mpa.GlobalOrdererWALRecord{Event: "init", NumInstances: 2, InitialRank: 2})
 	source, err := NewTraceSourceV1("node-0.orderer")
 	if err != nil {
 		t.Fatalf("construct logical source: %v", err)
@@ -77,7 +77,7 @@ func TestDecodeGlobalOrdererSafetyTraceWithSourceUsesTypedLogicalSource(t *testi
 }
 
 func TestDecodeCanonicalSafetyTraceV1UsesTypedSource(t *testing.T) {
-	path, _ := writeGlobalOrdererTraceWAL(t, hotstuff.GlobalOrdererWALRecord{Event: "init", NumInstances: 2, InitialRank: 2})
+	path, _ := writeGlobalOrdererTraceWAL(t, mpa.GlobalOrdererWALRecord{Event: "init", NumInstances: 2, InitialRank: 2})
 	source, err := NewTraceSourceV1("node-1.orderer")
 	if err != nil {
 		t.Fatalf("construct logical source: %v", err)
@@ -92,8 +92,8 @@ func TestDecodeCanonicalSafetyTraceV1UsesTypedSource(t *testing.T) {
 }
 
 func TestDecodeAndMergeCanonicalSafetyTracesV1UsesTypedJournalDescriptors(t *testing.T) {
-	leftPath, _ := writeGlobalOrdererTraceWAL(t, hotstuff.GlobalOrdererWALRecord{Event: "init", NumInstances: 2, InitialRank: 2})
-	rightPath, _ := writeGlobalOrdererTraceWAL(t, hotstuff.GlobalOrdererWALRecord{Event: "init", NumInstances: 2, InitialRank: 2})
+	leftPath, _ := writeGlobalOrdererTraceWAL(t, mpa.GlobalOrdererWALRecord{Event: "init", NumInstances: 2, InitialRank: 2})
+	rightPath, _ := writeGlobalOrdererTraceWAL(t, mpa.GlobalOrdererWALRecord{Event: "init", NumInstances: 2, InitialRank: 2})
 	leftSource, err := NewTraceSourceV1("journal-a")
 	if err != nil {
 		t.Fatalf("construct left source: %v", err)
@@ -149,8 +149,8 @@ func TestDecodeAndMergeCanonicalSafetyTracesV1UsesInjectedTypedDecoder(t *testin
 }
 
 func TestDecodeAndMergeCanonicalSafetyTracesV1RejectsDuplicateSourceDescriptors(t *testing.T) {
-	leftPath, _ := writeGlobalOrdererTraceWAL(t, hotstuff.GlobalOrdererWALRecord{Event: "init", NumInstances: 2, InitialRank: 2})
-	rightPath, _ := writeGlobalOrdererTraceWAL(t, hotstuff.GlobalOrdererWALRecord{Event: "init", NumInstances: 2, InitialRank: 2})
+	leftPath, _ := writeGlobalOrdererTraceWAL(t, mpa.GlobalOrdererWALRecord{Event: "init", NumInstances: 2, InitialRank: 2})
+	rightPath, _ := writeGlobalOrdererTraceWAL(t, mpa.GlobalOrdererWALRecord{Event: "init", NumInstances: 2, InitialRank: 2})
 	source, err := NewTraceSourceV1("duplicate-source")
 	if err != nil {
 		t.Fatalf("construct source: %v", err)
@@ -197,7 +197,7 @@ func TestDecodeAndMergeCanonicalSafetyTracesV1RejectsDecoderSourceSubstitution(t
 }
 
 func TestDecodeGlobalOrdererSafetyTraceBindsCompleteCanonicalFrameDigest(t *testing.T) {
-	path, payload := writeGlobalOrdererTraceWAL(t, hotstuff.GlobalOrdererWALRecord{Event: "init", NumInstances: 2, InitialRank: 2})
+	path, payload := writeGlobalOrdererTraceWAL(t, mpa.GlobalOrdererWALRecord{Event: "init", NumInstances: 2, InitialRank: 2})
 	line := bytes.TrimSuffix(payload, []byte{'\n'})
 	want := sha256.Sum256(line)
 	events, err := DecodeGlobalOrdererSafetyTrace(path)
@@ -211,13 +211,13 @@ func TestDecodeGlobalOrdererSafetyTraceBindsCompleteCanonicalFrameDigest(t *test
 
 func TestDecodeGlobalOrdererSafetyTraceEmitsTypedLifecycleEvents(t *testing.T) {
 	path, _ := writeGlobalOrdererTraceWAL(t,
-		hotstuff.GlobalOrdererWALRecord{Event: "init", NumInstances: 2, InitialRank: 2},
-		hotstuff.GlobalOrdererWALRecord{Event: "submitted", Rank: 2, Hash: []byte{0x22}, Output: &hotstuff.InstanceOutput{Rank: 2, BlockHash: []byte{0x22}}},
-		hotstuff.GlobalOrdererWALRecord{Event: "delivered", Rank: 2, Hash: []byte{0x22}},
-		hotstuff.GlobalOrdererWALRecord{Event: "retry_transient", Rank: 2, Hash: []byte{0x22}, Cause: "temporary"},
-		hotstuff.GlobalOrdererWALRecord{Event: "fence_recovery", Rank: 2, Hash: []byte{0x22}, Fence: true},
-		hotstuff.GlobalOrdererWALRecord{Event: "fence_cut", Rank: 2, Hash: []byte{0x22}, CutRank: 2, Output: &hotstuff.InstanceOutput{Rank: 2, BlockHash: []byte{0x22}}, Fence: true, Cut: true},
-		hotstuff.GlobalOrdererWALRecord{Event: "acked", Rank: 2, Hash: []byte{0x22}, Output: &hotstuff.InstanceOutput{Rank: 2, BlockHash: []byte{0x22}}},
+		mpa.GlobalOrdererWALRecord{Event: "init", NumInstances: 2, InitialRank: 2},
+		mpa.GlobalOrdererWALRecord{Event: "submitted", Rank: 2, Hash: []byte{0x22}, Output: &mpa.InstanceOutput{Rank: 2, BlockHash: []byte{0x22}}},
+		mpa.GlobalOrdererWALRecord{Event: "delivered", Rank: 2, Hash: []byte{0x22}},
+		mpa.GlobalOrdererWALRecord{Event: "retry_transient", Rank: 2, Hash: []byte{0x22}, Cause: "temporary"},
+		mpa.GlobalOrdererWALRecord{Event: "fence_recovery", Rank: 2, Hash: []byte{0x22}, Fence: true},
+		mpa.GlobalOrdererWALRecord{Event: "fence_cut", Rank: 2, Hash: []byte{0x22}, CutRank: 2, Output: &mpa.InstanceOutput{Rank: 2, BlockHash: []byte{0x22}}, Fence: true, Cut: true},
+		mpa.GlobalOrdererWALRecord{Event: "acked", Rank: 2, Hash: []byte{0x22}, Output: &mpa.InstanceOutput{Rank: 2, BlockHash: []byte{0x22}}},
 	)
 	events, err := DecodeGlobalOrdererSafetyTrace(path)
 	if err != nil {
@@ -244,8 +244,8 @@ func TestDecodeGlobalOrdererSafetyTraceEmitsTypedLifecycleEvents(t *testing.T) {
 
 func TestDecodeGlobalOrdererSafetyTraceEmitsTypedConflictRejection(t *testing.T) {
 	path, _ := writeGlobalOrdererTraceWAL(t,
-		hotstuff.GlobalOrdererWALRecord{Event: "init", NumInstances: 2, InitialRank: 2},
-		hotstuff.GlobalOrdererWALRecord{Event: "conflict", Rank: 2, Hash: []byte{0x22}, Cause: "same rank digest mismatch"},
+		mpa.GlobalOrdererWALRecord{Event: "init", NumInstances: 2, InitialRank: 2},
+		mpa.GlobalOrdererWALRecord{Event: "conflict", Rank: 2, Hash: []byte{0x22}, Cause: "same rank digest mismatch"},
 	)
 	events, err := DecodeGlobalOrdererSafetyTrace(path)
 	if err != nil {
@@ -257,14 +257,14 @@ func TestDecodeGlobalOrdererSafetyTraceEmitsTypedConflictRejection(t *testing.T)
 }
 
 func TestDecodeGlobalOrdererSafetyTraceRejectsUnknownStateChangingEvent(t *testing.T) {
-	path, _ := writeGlobalOrdererTraceWAL(t, hotstuff.GlobalOrdererWALRecord{Event: "mystery_state_change"})
+	path, _ := writeGlobalOrdererTraceWAL(t, mpa.GlobalOrdererWALRecord{Event: "mystery_state_change"})
 	if _, err := DecodeGlobalOrdererSafetyTrace(path); err == nil {
 		t.Fatal("unknown state-changing orderer event was silently accepted")
 	}
 }
 
 func TestDecodeGlobalOrdererSafetyTraceRejectsNonCanonicalSourceFrameBytes(t *testing.T) {
-	path, payload := writeGlobalOrdererTraceWAL(t, hotstuff.GlobalOrdererWALRecord{Event: "init", NumInstances: 2, InitialRank: 2})
+	path, payload := writeGlobalOrdererTraceWAL(t, mpa.GlobalOrdererWALRecord{Event: "init", NumInstances: 2, InitialRank: 2})
 	line := bytes.TrimSuffix(payload, []byte{'\n'})
 	var outer map[string]json.RawMessage
 	if err := json.Unmarshal(line, &outer); err != nil {
@@ -284,7 +284,7 @@ func TestDecodeGlobalOrdererSafetyTraceRejectsNonCanonicalSourceFrameBytes(t *te
 }
 
 func TestDecodeGlobalOrdererSafetyTraceRejectsChecksumTamper(t *testing.T) {
-	path, payload := writeGlobalOrdererTraceWAL(t, hotstuff.GlobalOrdererWALRecord{Event: "init", NumInstances: 2, InitialRank: 2})
+	path, payload := writeGlobalOrdererTraceWAL(t, mpa.GlobalOrdererWALRecord{Event: "init", NumInstances: 2, InitialRank: 2})
 	marker := []byte(`"checksum_hex":"`)
 	index := bytes.Index(payload, marker)
 	if index < 0 {
@@ -305,7 +305,7 @@ func TestDecodeGlobalOrdererSafetyTraceRejectsChecksumTamper(t *testing.T) {
 }
 
 func TestDecodeGlobalOrdererSafetyTraceRejectsTruncatedTail(t *testing.T) {
-	path, payload := writeGlobalOrdererTraceWAL(t, hotstuff.GlobalOrdererWALRecord{Event: "init", NumInstances: 2, InitialRank: 2})
+	path, payload := writeGlobalOrdererTraceWAL(t, mpa.GlobalOrdererWALRecord{Event: "init", NumInstances: 2, InitialRank: 2})
 	if len(payload) == 0 || payload[len(payload)-1] != '\n' {
 		t.Fatal("test WAL did not have a complete line terminator")
 	}
@@ -319,8 +319,8 @@ func TestDecodeGlobalOrdererSafetyTraceRejectsTruncatedTail(t *testing.T) {
 
 func TestDecodeGlobalOrdererSafetyTraceRejectsReorderedFrames(t *testing.T) {
 	path, payload := writeGlobalOrdererTraceWAL(t,
-		hotstuff.GlobalOrdererWALRecord{Event: "init", NumInstances: 2, InitialRank: 2},
-		hotstuff.GlobalOrdererWALRecord{Event: "delivered", Rank: 2, Hash: []byte{0x22}},
+		mpa.GlobalOrdererWALRecord{Event: "init", NumInstances: 2, InitialRank: 2},
+		mpa.GlobalOrdererWALRecord{Event: "delivered", Rank: 2, Hash: []byte{0x22}},
 	)
 	lines := bytes.Split(payload, []byte{'\n'})
 	if len(lines) != 3 || len(lines[0]) == 0 || len(lines[1]) == 0 || len(lines[2]) != 0 {
@@ -339,7 +339,7 @@ func TestDecodeGlobalOrdererSafetyTraceRejectsReorderedFrames(t *testing.T) {
 }
 
 func TestDecodeGlobalOrdererSafetyTraceRejectsUnknownAndDuplicateFields(t *testing.T) {
-	_, payload := writeGlobalOrdererTraceWAL(t, hotstuff.GlobalOrdererWALRecord{Event: "init", NumInstances: 2, InitialRank: 2})
+	_, payload := writeGlobalOrdererTraceWAL(t, mpa.GlobalOrdererWALRecord{Event: "init", NumInstances: 2, InitialRank: 2})
 	line := bytes.TrimSuffix(payload, []byte{'\n'})
 	cases := []struct {
 		name   string
@@ -384,10 +384,10 @@ func TestDecodeGlobalOrdererSafetyTraceRejectsUnknownAndDuplicateFields(t *testi
 	}
 }
 
-func writeGlobalOrdererTraceWAL(t *testing.T, records ...hotstuff.GlobalOrdererWALRecord) (string, []byte) {
+func writeGlobalOrdererTraceWAL(t *testing.T, records ...mpa.GlobalOrdererWALRecord) (string, []byte) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "orderer.wal")
-	store, err := hotstuff.NewFileGlobalOrdererStore(path)
+	store, err := mpa.NewFileGlobalOrdererStore(path)
 	if err != nil {
 		t.Fatal(err)
 	}

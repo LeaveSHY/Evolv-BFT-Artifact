@@ -4,12 +4,12 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"evolvbft/evolvbft/adaptive"
-	"evolvbft/evolvbft/consensus/hotstuff"
-	"evolvbft/evolvbft/consensus/reconfig"
+	"evolvbft/evolvbft/consensus/dmr"
+	"evolvbft/evolvbft/consensus/mpa"
 	"evolvbft/evolvbft/hydra"
 	"evolvbft/evolvbft/membership"
 	"evolvbft/evolvbft/network/libp2p"
+	"evolvbft/evolvbft/sea"
 	"evolvbft/evolvbft/types"
 )
 
@@ -20,35 +20,35 @@ func init() {
 // installCertifiedClusterActivation is a test-only adapter. The runtime uses
 // the permit-bearing installer in activation_runtime.go. This adapter passes
 // no permit and is excluded from the node binary.
-func installCertifiedClusterActivation(record reconfig.ClusterActivationRecord, contexts map[uint64]reconfig.LaneSecurityContext, memberMgr *membership.MembershipManager, engines []*hotstuff.Engine, net *libp2p.P2PNetwork, topic string, hydraMgr *hydra.HydraManager, ledgerAuthority *adaptive.DeploymentFaultLedgerAuthority, recovering bool) error {
+func installCertifiedClusterActivation(record dmr.ClusterActivationRecord, contexts map[uint64]dmr.LaneSecurityContext, memberMgr *membership.MembershipManager, engines []*mpa.Engine, net *libp2p.P2PNetwork, topic string, hydraMgr *hydra.HydraManager, ledgerAuthority *sea.DeploymentFaultLedgerAuthority, recovering bool) error {
 	return installCertifiedClusterActivationWithPermitMode(record, contexts, nil, memberMgr, engines, net, topic, hydraMgr, ledgerAuthority, recovering, false)
 }
 
 // installCertifiedClusterActivationCompatibilityForTests exercises validation
 // and installation barriers in fixtures without a coordinator-issued permit.
 // Only the test binary includes this adapter.
-func installCertifiedClusterActivationCompatibilityForTests(record reconfig.ClusterActivationRecord, contexts map[uint64]reconfig.LaneSecurityContext, memberMgr *membership.MembershipManager, engines []*hotstuff.Engine, net *libp2p.P2PNetwork, topic string, hydraMgr *hydra.HydraManager, ledgerAuthority *adaptive.DeploymentFaultLedgerAuthority, recovering bool, executor *hotstuff.Executor) error {
+func installCertifiedClusterActivationCompatibilityForTests(record dmr.ClusterActivationRecord, contexts map[uint64]dmr.LaneSecurityContext, memberMgr *membership.MembershipManager, engines []*mpa.Engine, net *libp2p.P2PNetwork, topic string, hydraMgr *hydra.HydraManager, ledgerAuthority *sea.DeploymentFaultLedgerAuthority, recovering bool, executor *mpa.Executor) error {
 	if memberMgr == nil || record.Request.TargetValidatorSet == nil || ledgerAuthority == nil {
-		return fmt.Errorf("reconfig: certified cluster installer inputs are incomplete")
+		return fmt.Errorf("dmr: certified cluster installer inputs are incomplete")
 	}
 	if len(record.Lanes) == 0 {
-		return fmt.Errorf("reconfig: certified cluster installer has no lane records")
+		return fmt.Errorf("dmr: certified cluster installer has no lane records")
 	}
 	newValSet := record.Request.TargetValidatorSet.Copy()
-	engineContexts := make(map[uint64]hotstuff.SuccessorSecurityContext, len(contexts))
-	anchors := make(map[uint64]reconfig.LaneActivationRecord, len(record.Lanes))
+	engineContexts := make(map[uint64]mpa.SuccessorSecurityContext, len(contexts))
+	anchors := make(map[uint64]dmr.LaneActivationRecord, len(record.Lanes))
 	for _, laneRecord := range record.Lanes {
 		anchors[laneRecord.Lane] = laneRecord
 	}
 	for lane, context := range contexts {
 		laneRecord, ok := anchors[lane]
 		if !ok {
-			return fmt.Errorf("reconfig: durable activation record lacks lane %d anchor", lane)
+			return fmt.Errorf("dmr: durable activation record lacks lane %d anchor", lane)
 		}
 		if err := laneRecord.Cut.Validate(); err != nil {
-			return fmt.Errorf("reconfig: durable activation record has invalid lane %d cut: %w", lane, err)
+			return fmt.Errorf("dmr: durable activation record has invalid lane %d cut: %w", lane, err)
 		}
-		engineContexts[lane] = hotstuff.SuccessorSecurityContext{
+		engineContexts[lane] = mpa.SuccessorSecurityContext{
 			Domain: context.Domain, Signer: context.Signer, KeyRegistry: context.KeyRegistry,
 			AnchorDigest: append([]byte(nil), laneRecord.ActivationDigest...), AnchorHeight: laneRecord.Cut.CommittedHeight,
 		}
@@ -59,10 +59,10 @@ func installCertifiedClusterActivationCompatibilityForTests(record reconfig.Clus
 			installedDomains[lane] = context.Domain
 		}
 		if err := executor.ValidateInstalledDomains(installedDomains); err != nil {
-			return fmt.Errorf("reconfig: executor successor-domain preflight: %w", err)
+			return fmt.Errorf("dmr: executor successor-domain preflight: %w", err)
 		}
 	}
-	barrier, err := hotstuff.BeginValidatorSetInstallation(engines)
+	barrier, err := mpa.BeginValidatorSetInstallation(engines)
 	if err != nil {
 		return err
 	}
@@ -79,7 +79,7 @@ func installCertifiedClusterActivationCompatibilityForTests(record reconfig.Clus
 		return err
 	}
 	if err := memberMgr.ValidateValidatorSetFromTransitions(newValSet, record.Request.EpochTransitions); err != nil {
-		return fmt.Errorf("reconfig: membership preflight: %w", err)
+		return fmt.Errorf("dmr: membership preflight: %w", err)
 	}
 	targetConfig := &types.Configuration{ID: newValSet.Epoch, Validators: make(map[uint64]*types.Validator, len(newValSet.Validators)), QuorumSize: newValSet.QuorumSize}
 	for id, validator := range newValSet.Validators {
@@ -121,7 +121,7 @@ func installCertifiedClusterActivationCompatibilityForTests(record reconfig.Clus
 	for lane, engineContext := range engineContexts {
 		context, ok := contexts[lane]
 		if !ok || engineContext.KeyRegistry == nil {
-			return fmt.Errorf("reconfig: activated lane %d has no coordinator context", lane)
+			return fmt.Errorf("dmr: activated lane %d has no coordinator context", lane)
 		}
 		context.KeyRegistry = engineContext.KeyRegistry
 		contexts[lane] = context
@@ -132,7 +132,7 @@ func installCertifiedClusterActivationCompatibilityForTests(record reconfig.Clus
 			installedDomains[lane] = context.Domain
 		}
 		if err := executor.SetInstalledDomainsFromCertifiedAuthority(installedDomains); err != nil {
-			return fmt.Errorf("reconfig: executor successor-domain publish: %w", err)
+			return fmt.Errorf("dmr: executor successor-domain publish: %w", err)
 		}
 	}
 	if err := barrier.Commit(); err != nil {

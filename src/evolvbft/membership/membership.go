@@ -9,7 +9,7 @@ import (
 	"sort"
 	"sync"
 
-	"evolvbft/evolvbft/consensus/reconfig"
+	"evolvbft/evolvbft/consensus/dmr"
 	"evolvbft/evolvbft/types"
 )
 
@@ -266,11 +266,11 @@ func (mm *MembershipManager) InstallValidatorSet(valSet *types.ValidatorSet) (*t
 func (mm *MembershipManager) InstallValidatorSetFromCertifiedPermit(
 	valSet *types.ValidatorSet,
 	transitions []*types.EpochTransition,
-	record reconfig.ClusterActivationRecord,
-	permit reconfig.CertifiedInstallPermit,
+	record dmr.ClusterActivationRecord,
+	permit dmr.CertifiedInstallPermit,
 	recovering bool,
 ) (*types.Configuration, *ConfigChangeEvent, bool, error) {
-	if err := reconfig.ValidateCertifiedInstallPermit(permit, record, recovering); err != nil {
+	if err := dmr.ValidateCertifiedInstallPermit(permit, record, recovering); err != nil {
 		return nil, nil, false, err
 	}
 	if valSet == nil || record.Request.TargetValidatorSet == nil || !bytes.Equal(valSet.Hash(), record.Request.TargetValidatorSet.Hash()) {
@@ -287,7 +287,7 @@ func (mm *MembershipManager) InstallValidatorSetFromCertifiedPermit(
 
 // ValidateValidatorSetFromTransitions performs the complete deterministic
 // installation check without mutating membership history. The runtime invokes
-// this preflight while all HotStuff lanes are behind the installation barrier,
+// this preflight while all MPA lanes are behind the installation barrier,
 // so a malformed transition cannot update Hydra before membership rejects it.
 func (mm *MembershipManager) ValidateValidatorSetFromTransitions(valSet *types.ValidatorSet, transitions []*types.EpochTransition) error {
 	if mm == nil {

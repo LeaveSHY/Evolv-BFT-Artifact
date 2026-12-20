@@ -17,23 +17,23 @@ import (
 	"testing"
 	"time"
 
-	"evolvbft/evolvbft/adaptive"
+	"evolvbft/evolvbft/consensus/dmr"
 	"evolvbft/evolvbft/consensus/gbc"
-	"evolvbft/evolvbft/consensus/hotstuff"
-	"evolvbft/evolvbft/consensus/reconfig"
+	"evolvbft/evolvbft/consensus/mpa"
 	ebcrypto "evolvbft/evolvbft/crypto"
 	"evolvbft/evolvbft/membership"
+	"evolvbft/evolvbft/sea"
 	"evolvbft/evolvbft/storage"
 	"evolvbft/evolvbft/types"
 )
 
 type startupApplicationWriteCut struct {
-	hotstuff.ReceiptStore
+	mpa.ReceiptStore
 	writes int
 	failAt int
 }
 
-func (s *startupApplicationWriteCut) AppendReceipt(receipt hotstuff.ExecutorReceipt) error {
+func (s *startupApplicationWriteCut) AppendReceipt(receipt mpa.ExecutorReceipt) error {
 	s.writes++
 	failAt := s.failAt
 	if failAt == 0 {
@@ -62,12 +62,12 @@ func TestCertifiedStartupApplicationInstallsConsumersWithoutVotingRelease(t *tes
 			if !originalIntent.VerifySignature() || initial.Validators[6] == nil || !bytes.Equal(originalIntent.PublicKey, initial.Validators[6].PublicKey) {
 				t.Fatalf("original fixture intent is invalid: signature=%v epoch=%d membership=%v", originalIntent.VerifySignature(), initial.Epoch, initial.Validators[6])
 			}
-			store := hotstuff.NewMemoryReceiptStore()
-			application, err := hotstuff.NewFileDurableApplication(filepath.Join(t.TempDir(), "application.wal"))
+			store := mpa.NewMemoryReceiptStore()
+			application, err := mpa.NewFileDurableApplication(filepath.Join(t.TempDir(), "application.wal"))
 			if err != nil {
 				t.Fatal(err)
 			}
-			executor := hotstuff.NewExecutorWithReceiptStore(initial, &startupApplicationWriteCut{ReceiptStore: store})
+			executor := mpa.NewExecutorWithReceiptStore(initial, &startupApplicationWriteCut{ReceiptStore: store})
 			if err := executor.SetInstalledDomain(fixture.record.Lanes[0].PreviousInstalled.Domain); err != nil {
 				t.Fatal(err)
 			}
@@ -86,22 +86,22 @@ func TestCertifiedStartupApplicationInstallsConsumersWithoutVotingRelease(t *tes
 			if _, err := executor.ApplyOrderedBlock(fixture.block, 1); err == nil {
 				t.Fatal("missing write cut")
 			}
-			var recoveryStore hotstuff.ReceiptStore = store
+			var recoveryStore mpa.ReceiptStore = store
 			if scenario.completionCut {
 				recoveryStore = &startupApplicationWriteCut{ReceiptStore: store, failAt: 2}
 			}
-			executor = hotstuff.NewExecutorWithReceiptStore(initial, recoveryStore)
+			executor = mpa.NewExecutorWithReceiptStore(initial, recoveryStore)
 			if err := executor.SetInstalledDomain(fixture.record.Lanes[0].PreviousInstalled.Domain); err != nil {
 				t.Fatal(err)
 			}
 			if err := executor.SetDurableApplication(application); err != nil {
 				t.Fatal(err)
 			}
-			orderer, err := hotstuff.NewDurableGlobalOrdererV3(1, time.Second, filepath.Join(t.TempDir(), "orderer.wal"))
+			orderer, err := mpa.NewDurableGlobalOrdererV3(1, time.Second, filepath.Join(t.TempDir(), "orderer.wal"))
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := orderer.SubmitCommitted(hotstuff.InstanceOutput{Rank: 1, InstanceID: 0, LocalHeight: 1, BlockHash: fixture.block.Hash, Block: fixture.block}); err != nil {
+			if err := orderer.SubmitCommitted(mpa.InstanceOutput{Rank: 1, InstanceID: 0, LocalHeight: 1, BlockHash: fixture.block.Hash, Block: fixture.block}); err != nil {
 				t.Fatal(err)
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
@@ -109,7 +109,7 @@ func TestCertifiedStartupApplicationInstallsConsumersWithoutVotingRelease(t *tes
 			if _, err := orderer.NextDelivery(ctx); err != nil {
 				t.Fatal(err)
 			}
-			vector := hotstuff.StartupRecoveryVector{RequireComplete: true, RequireApplication: true}
+			vector := mpa.StartupRecoveryVector{RequireComplete: true, RequireApplication: true}
 			vector.Orderer, err = orderer.RecoverySnapshotWithError()
 			if err != nil {
 				t.Fatal(err)
@@ -132,8 +132,8 @@ func TestCertifiedStartupApplicationInstallsConsumersWithoutVotingRelease(t *tes
 			for _, identity := range []uint64{1, 2, 3, 4, 5} {
 				qc.AddSignature(identity, ebcrypto.Sign(message, fixture.oldPrivateKeys[identity]))
 			}
-			vector.SafetyStates = []hotstuff.ConsensusSafetyState{{FormatVersion: 1, NodeID: 1, Domain: domain, LastCommittedHeight: 1, HighQC: qc.Clone(), LockedQC: qc.Clone(), CommitQC: qc.Clone()}}
-			vector.ActivationHistory = []reconfig.ClusterActivationRecord{fixture.record}
+			vector.SafetyStates = []mpa.ConsensusSafetyState{{FormatVersion: 1, NodeID: 1, Domain: domain, LastCommittedHeight: 1, HighQC: qc.Clone(), LockedQC: qc.Clone(), CommitQC: qc.Clone()}}
+			vector.ActivationHistory = []dmr.ClusterActivationRecord{fixture.record}
 			entry := gbc.Entry{Height: fixture.record.GBC.MetadataHeight, View: fixture.record.GBC.MetadataView, Type: gbc.EntryType(fixture.record.GBC.EntryType), CommitteeVersion: fixture.record.GBC.CommitteeVersion, Lane: fixture.record.GBC.Lane, DeploymentVersion: domain.DeploymentVersion, Epoch: 1, Payload: fixture.record.GBC.Payload}
 			vector.GBCEntries = []gbc.Entry{entry}
 			height, digest, err := gbc.CommittedPrefixDigest(vector.GBCEntries)
@@ -144,15 +144,15 @@ func TestCertifiedStartupApplicationInstallsConsumersWithoutVotingRelease(t *tes
 			gate := &runtimeStartupApplicationRecoveryGate{}
 			config := fixture.coordinatorConfig
 			if !durableRecord {
-				config.Store = reconfig.NewMemoryClusterActivationStore()
+				config.Store = dmr.NewMemoryClusterActivationStore()
 				vector.ActivationHistory = nil
 			}
 			releaseCalls := 0
 			config.UnfenceWithError = func() error { releaseCalls++; return errors.New("startup must remain fenced") }
-			config.CertifiedInstaller = reconfig.CertifiedClusterActivationInstallerFunc(func(record reconfig.ClusterActivationRecord, contexts map[uint64]reconfig.LaneSecurityContext, permit reconfig.CertifiedInstallPermit, recovering bool) error {
+			config.CertifiedInstaller = dmr.CertifiedClusterActivationInstallerFunc(func(record dmr.ClusterActivationRecord, contexts map[uint64]dmr.LaneSecurityContext, permit dmr.CertifiedInstallPermit, recovering bool) error {
 				return installCertifiedClusterActivationWithRecoveryPermit(record, contexts, permit, fixture.membership, fixture.engines, nil, "", nil, fixture.ledgerAuthority, recovering, true, executor, gate.snapshot())
 			})
-			coordinator, err := reconfig.NewCertifiedActivationCoordinator(config)
+			coordinator, err := dmr.NewCertifiedActivationCoordinator(config)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -166,7 +166,7 @@ func TestCertifiedStartupApplicationInstallsConsumersWithoutVotingRelease(t *tes
 				if fixture.engines[0].GetCurrentValidatorSet().Epoch != 2 {
 					t.Fatal("completion cut did not follow actual consumer installation")
 				}
-				executor = hotstuff.NewExecutorWithReceiptStore(initial, store)
+				executor = mpa.NewExecutorWithReceiptStore(initial, store)
 				if err := executor.SetInstalledDomain(domain); err != nil {
 					t.Fatal(err)
 				}
@@ -203,7 +203,7 @@ func TestCertifiedStartupApplicationInstallsConsumersWithoutVotingRelease(t *tes
 			if err != nil {
 				t.Fatal(err)
 			}
-			if decision := hotstuff.ReconcileCertifiedStartup(vector); !decision.Ready || decision.RecoveredAck == nil {
+			if decision := mpa.ReconcileCertifiedStartup(vector); !decision.Ready || decision.RecoveredAck == nil {
 				t.Fatalf("repaired task lacks exact ACK: %+v", decision)
 			}
 		})
@@ -226,22 +226,22 @@ func testCertifiedStartupApplicationAfterPriorGenerationMode(t *testing.T, membe
 	fixture := newCertifiedInstallerFixtureWithReserve(t, true, complete)
 	initial := fixture.engines[0].GetCurrentValidatorSet()
 	root := t.TempDir()
-	var store hotstuff.ReceiptStore = hotstuff.NewMemoryReceiptStore()
+	var store mpa.ReceiptStore = mpa.NewMemoryReceiptStore()
 	var err error
 	if complete {
-		store, err = hotstuff.NewFileReceiptStore(filepath.Join(root, "executor.wal"))
+		store, err = mpa.NewFileReceiptStore(filepath.Join(root, "executor.wal"))
 		if err != nil {
 			t.Fatal(err)
 		}
 	}
 	applicationPath := filepath.Join(root, "application.wal")
-	application, err := hotstuff.NewFileDurableApplication(applicationPath)
+	application, err := mpa.NewFileDurableApplication(applicationPath)
 	if err != nil {
 		t.Fatal(err)
 	}
 	// Four successful writes complete the first task. The seventh write is
 	// the second task's executor effect marker, after its application commit.
-	executor := hotstuff.NewExecutorWithReceiptStore(initial, &startupApplicationWriteCut{ReceiptStore: store, failAt: 7})
+	executor := mpa.NewExecutorWithReceiptStore(initial, &startupApplicationWriteCut{ReceiptStore: store, failAt: 7})
 	if err := executor.SetDurableApplication(application); err != nil {
 		t.Fatal(err)
 	}
@@ -250,23 +250,23 @@ func testCertifiedStartupApplicationAfterPriorGenerationMode(t *testing.T, membe
 	}); err != nil {
 		t.Fatal(err)
 	}
-	var firstCoordinator *reconfig.CertifiedActivationCoordinator
+	var firstCoordinator *dmr.CertifiedActivationCoordinator
 	if complete {
 		config := fixture.coordinatorConfig
-		config.Store, err = reconfig.NewFileClusterActivationStore(filepath.Join(root, "activation.jsonl"))
+		config.Store, err = dmr.NewFileClusterActivationStore(filepath.Join(root, "activation.jsonl"))
 		if err != nil {
 			t.Fatal(err)
 		}
-		journal, err := reconfig.NewFileCertifiedTransitionJournal(filepath.Join(root, "migration.jsonl"))
+		journal, err := dmr.NewFileCertifiedTransitionJournal(filepath.Join(root, "migration.jsonl"))
 		if err != nil {
 			t.Fatal(err)
 		}
 		config.RequireCertifiedTransitionJournal = true
-		config.TransitionJournalsByLane = map[uint64]reconfig.CertifiedTransitionJournal{0: journal}
-		config.CertifiedInstaller = reconfig.CertifiedClusterActivationInstallerFunc(func(record reconfig.ClusterActivationRecord, contexts map[uint64]reconfig.LaneSecurityContext, permit reconfig.CertifiedInstallPermit, recovering bool) error {
+		config.TransitionJournalsByLane = map[uint64]dmr.CertifiedTransitionJournal{0: journal}
+		config.CertifiedInstaller = dmr.CertifiedClusterActivationInstallerFunc(func(record dmr.ClusterActivationRecord, contexts map[uint64]dmr.LaneSecurityContext, permit dmr.CertifiedInstallPermit, recovering bool) error {
 			return installCertifiedClusterActivationWithPermitAndExecutor(record, contexts, permit, fixture.membership, fixture.engines, nil, "", nil, fixture.ledgerAuthority, recovering, executor)
 		})
-		firstCoordinator, err = reconfig.NewCertifiedActivationCoordinator(config)
+		firstCoordinator, err = dmr.NewCertifiedActivationCoordinator(config)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -287,7 +287,7 @@ func testCertifiedStartupApplicationAfterPriorGenerationMode(t *testing.T, membe
 		t.Fatal(err)
 	}
 	first, ok := executor.ReceiptForRank(1)
-	if !ok || first.Status != hotstuff.ReceiptCommitted || executor.GetCurrentValidatorSet().Epoch != 2 {
+	if !ok || first.Status != mpa.ReceiptCommitted || executor.GetCurrentValidatorSet().Epoch != 2 {
 		t.Fatal("first generation did not actually install")
 	}
 	domain := fixture.record.Lanes[0].Installed.Domain
@@ -315,16 +315,16 @@ func testCertifiedStartupApplicationAfterPriorGenerationMode(t *testing.T, membe
 	}
 	fixture.engines[0].FenceVoting()
 	if complete {
-		store, err = hotstuff.NewFileReceiptStore(filepath.Join(root, "executor.wal"))
+		store, err = mpa.NewFileReceiptStore(filepath.Join(root, "executor.wal"))
 		if err != nil {
 			t.Fatal(err)
 		}
-		application, err = hotstuff.NewFileDurableApplication(applicationPath)
+		application, err = mpa.NewFileDurableApplication(applicationPath)
 		if err != nil {
 			t.Fatal(err)
 		}
 	}
-	executor = hotstuff.NewExecutorWithReceiptStore(initial, store)
+	executor = mpa.NewExecutorWithReceiptStore(initial, store)
 	if err := executor.SetDurableApplication(application); err != nil {
 		t.Fatal(err)
 	}
@@ -332,13 +332,13 @@ func testCertifiedStartupApplicationAfterPriorGenerationMode(t *testing.T, membe
 		t.Fatal("later generation was released before validating the activation chain")
 	}
 	ordererPath := filepath.Join(root, "orderer.wal")
-	orderer, err := hotstuff.NewDurableGlobalOrdererV3(1, time.Second, ordererPath)
+	orderer, err := mpa.NewDurableGlobalOrdererV3(1, time.Second, ordererPath)
 	if err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	if err := orderer.SubmitCommitted(hotstuff.InstanceOutput{Rank: 1, InstanceID: 0, LocalHeight: 1, BlockHash: fixture.block.Hash, Block: fixture.block}); err != nil {
+	if err := orderer.SubmitCommitted(mpa.InstanceOutput{Rank: 1, InstanceID: 0, LocalHeight: 1, BlockHash: fixture.block.Hash, Block: fixture.block}); err != nil {
 		t.Fatal(err)
 	}
 	delivery, err := orderer.NextDelivery(ctx)
@@ -353,7 +353,7 @@ func testCertifiedStartupApplicationAfterPriorGenerationMode(t *testing.T, membe
 	ack.ExecutorReceiptDigest = first.ReceiptDigest
 	ack.Disposition = string(first.Disposition)
 	ack.ActivationRecordDigest = fixture.record.RecordDigest
-	cut, err := reconfig.LaneCutsDigest([]reconfig.CertifiedLaneCut{fixture.record.Lanes[0].Cut})
+	cut, err := dmr.LaneCutsDigest([]dmr.CertifiedLaneCut{fixture.record.Lanes[0].Cut})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -363,19 +363,19 @@ func testCertifiedStartupApplicationAfterPriorGenerationMode(t *testing.T, membe
 	if err := orderer.Ack(ack); err != nil {
 		t.Fatal(err)
 	}
-	if err := orderer.SubmitCommitted(hotstuff.InstanceOutput{Rank: 2, InstanceID: 0, LocalHeight: 2, BlockHash: block.Hash, Block: block}); err != nil {
+	if err := orderer.SubmitCommitted(mpa.InstanceOutput{Rank: 2, InstanceID: 0, LocalHeight: 2, BlockHash: block.Hash, Block: block}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := orderer.NextDelivery(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if complete {
-		orderer, err = hotstuff.NewDurableGlobalOrdererV3(1, time.Second, ordererPath)
+		orderer, err = mpa.NewDurableGlobalOrdererV3(1, time.Second, ordererPath)
 		if err != nil {
 			t.Fatal(err)
 		}
 	}
-	vector := hotstuff.StartupRecoveryVector{RequireComplete: true, RequireApplication: true, Application: before, ActivationHistory: []reconfig.ClusterActivationRecord{fixture.record}}
+	vector := mpa.StartupRecoveryVector{RequireComplete: true, RequireApplication: true, Application: before, ActivationHistory: []dmr.ClusterActivationRecord{fixture.record}}
 	vector.ExecutorReceipts, err = executor.ExecutorReceipts()
 	if err != nil {
 		t.Fatal(err)
@@ -393,7 +393,7 @@ func testCertifiedStartupApplicationAfterPriorGenerationMode(t *testing.T, membe
 	for _, identity := range []uint64{1, 2, 3, 4, 5} {
 		qc.AddSignature(identity, ebcrypto.Sign(message, fixture.newPrivateKeys[identity]))
 	}
-	vector.SafetyStates = []hotstuff.ConsensusSafetyState{{FormatVersion: 1, NodeID: 1, Domain: domain, LastCommittedHeight: 2, HighQC: qc.Clone(), LockedQC: qc.Clone(), CommitQC: qc.Clone()}}
+	vector.SafetyStates = []mpa.ConsensusSafetyState{{FormatVersion: 1, NodeID: 1, Domain: domain, LastCommittedHeight: 2, HighQC: qc.Clone(), LockedQC: qc.Clone(), CommitQC: qc.Clone()}}
 	entry := gbc.Entry{Height: fixture.record.GBC.MetadataHeight, View: fixture.record.GBC.MetadataView, Type: gbc.EntryType(fixture.record.GBC.EntryType), CommitteeVersion: fixture.record.GBC.CommitteeVersion, Lane: fixture.record.GBC.Lane, DeploymentVersion: domain.DeploymentVersion, Epoch: fixture.record.GBC.Epoch, Payload: fixture.record.GBC.Payload}
 	vector.GBCEntries = []gbc.Entry{entry}
 	height, digest, err := gbc.CommittedPrefixDigest(vector.GBCEntries)
@@ -409,22 +409,22 @@ func testCertifiedStartupApplicationAfterPriorGenerationMode(t *testing.T, membe
 	if membershipTask {
 		if complete {
 			config := thirdGenerationRecoveryConfig(t, fixture, block)
-			config.Store, err = reconfig.NewFileClusterActivationStore(filepath.Join(root, "activation.jsonl"))
+			config.Store, err = dmr.NewFileClusterActivationStore(filepath.Join(root, "activation.jsonl"))
 			if err != nil {
 				t.Fatal(err)
 			}
-			journal, err := reconfig.NewFileCertifiedTransitionJournal(filepath.Join(root, "migration.jsonl"))
+			journal, err := dmr.NewFileCertifiedTransitionJournal(filepath.Join(root, "migration.jsonl"))
 			if err != nil {
 				t.Fatal(err)
 			}
-			config.TransitionJournalsByLane = map[uint64]reconfig.CertifiedTransitionJournal{0: journal}
+			config.TransitionJournalsByLane = map[uint64]dmr.CertifiedTransitionJournal{0: journal}
 			gate := &runtimeStartupApplicationRecoveryGate{}
 			releases := 0
 			config.UnfenceWithError = func() error { releases++; return errors.New("startup remains fenced") }
-			config.CertifiedInstaller = reconfig.CertifiedClusterActivationInstallerFunc(func(record reconfig.ClusterActivationRecord, contexts map[uint64]reconfig.LaneSecurityContext, permit reconfig.CertifiedInstallPermit, recovering bool) error {
+			config.CertifiedInstaller = dmr.CertifiedClusterActivationInstallerFunc(func(record dmr.ClusterActivationRecord, contexts map[uint64]dmr.LaneSecurityContext, permit dmr.CertifiedInstallPermit, recovering bool) error {
 				return installCertifiedClusterActivationWithRecoveryPermit(record, contexts, permit, fixture.membership, fixture.engines, nil, "", nil, fixture.ledgerAuthority, recovering, true, executor, gate.snapshot())
 			})
-			coordinator, err := reconfig.NewCertifiedActivationCoordinator(config)
+			coordinator, err := dmr.NewCertifiedActivationCoordinator(config)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -440,7 +440,7 @@ func testCertifiedStartupApplicationAfterPriorGenerationMode(t *testing.T, membe
 				t.Fatal("third generation replaced prior completion")
 			}
 			finished, ok := executor.ReceiptForRank(2)
-			if !ok || finished.Status != hotstuff.ReceiptCommitted || !bytes.Equal(finished.BlockHash, block.Hash) {
+			if !ok || finished.Status != mpa.ReceiptCommitted || !bytes.Equal(finished.BlockHash, block.Hash) {
 				t.Fatal("third generation lost the original task")
 			}
 			after, err := application.RecoverySnapshotV1()
@@ -452,27 +452,27 @@ func testCertifiedStartupApplicationAfterPriorGenerationMode(t *testing.T, membe
 			}
 			// Reopen the completed logs and revalidate the installed boundary.
 			// Voting release remains a separate startup decision.
-			receiptsAgain, err := hotstuff.NewFileReceiptStore(filepath.Join(root, "executor.wal"))
+			receiptsAgain, err := mpa.NewFileReceiptStore(filepath.Join(root, "executor.wal"))
 			if err != nil {
 				t.Fatal(err)
 			}
-			applicationAgain, err := hotstuff.NewFileDurableApplication(applicationPath)
+			applicationAgain, err := mpa.NewFileDurableApplication(applicationPath)
 			if err != nil {
 				t.Fatal(err)
 			}
-			executorAgain := hotstuff.NewExecutorWithReceiptStore(initial, receiptsAgain)
+			executorAgain := mpa.NewExecutorWithReceiptStore(initial, receiptsAgain)
 			if err := executorAgain.SetDurableApplication(applicationAgain); err != nil {
 				t.Fatal(err)
 			}
 			again, ok := executorAgain.ReceiptForRank(2)
-			if !ok || again.Status != hotstuff.ReceiptCommitted || !bytes.Equal(again.ReceiptDigest, finished.ReceiptDigest) {
+			if !ok || again.Status != mpa.ReceiptCommitted || !bytes.Equal(again.ReceiptDigest, finished.ReceiptDigest) {
 				t.Fatal("completed task changed after log reopen")
 			}
 			effectsAgain, err := applicationAgain.RecoverySnapshotV1()
 			if err != nil || effectsAgain.PrefixDigest != before.PrefixDigest {
 				t.Fatal("log reopen changed business effects")
 			}
-			clusterAgain, err := reconfig.NewFileClusterActivationStore(filepath.Join(root, "activation.jsonl"))
+			clusterAgain, err := dmr.NewFileClusterActivationStore(filepath.Join(root, "activation.jsonl"))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -482,21 +482,21 @@ func testCertifiedStartupApplicationAfterPriorGenerationMode(t *testing.T, membe
 			}
 			latest := history[len(history)-1]
 			config.Store = clusterAgain
-			config.InstalledByLane = map[uint64]reconfig.InstalledConfiguration{0: latest.Lanes[0].Installed}
+			config.InstalledByLane = map[uint64]dmr.InstalledConfiguration{0: latest.Lanes[0].Installed}
 			registryAgain, err := ebcrypto.RestoreKeyRegistry(latest.Lanes[0].RegistrySnapshot, config.AuthorityKeys)
 			if err != nil {
 				t.Fatal(err)
 			}
 			config.RegistriesByLane = map[uint64]*ebcrypto.KeyRegistry{0: registryAgain}
-			journalAgain, err := reconfig.NewFileCertifiedTransitionJournal(filepath.Join(root, "migration.jsonl"))
+			journalAgain, err := dmr.NewFileCertifiedTransitionJournal(filepath.Join(root, "migration.jsonl"))
 			if err != nil {
 				t.Fatal(err)
 			}
-			config.TransitionJournalsByLane = map[uint64]reconfig.CertifiedTransitionJournal{0: journalAgain}
-			config.CertifiedInstaller = reconfig.CertifiedClusterActivationInstallerFunc(func(reconfig.ClusterActivationRecord, map[uint64]reconfig.LaneSecurityContext, reconfig.CertifiedInstallPermit, bool) error {
+			config.TransitionJournalsByLane = map[uint64]dmr.CertifiedTransitionJournal{0: journalAgain}
+			config.CertifiedInstaller = dmr.CertifiedClusterActivationInstallerFunc(func(dmr.ClusterActivationRecord, map[uint64]dmr.LaneSecurityContext, dmr.CertifiedInstallPermit, bool) error {
 				return errors.New("installed boundary must remain idempotent")
 			})
-			coordinatorAgain, err := reconfig.NewCertifiedActivationCoordinator(config)
+			coordinatorAgain, err := dmr.NewCertifiedActivationCoordinator(config)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -507,17 +507,17 @@ func testCertifiedStartupApplicationAfterPriorGenerationMode(t *testing.T, membe
 		}
 		installs := 0
 		incomplete := errors.New("second-generation installation remains incomplete")
-		if repaired, err := executor.RecoverCertifiedStartupApplicationWithInstallation(vector, func(original *types.Block, rank uint64, target *types.ValidatorSet, transitions []*types.EpochTransition, permit hotstuff.StartupApplicationRecoveryPermit) error {
+		if repaired, err := executor.RecoverCertifiedStartupApplicationWithInstallation(vector, func(original *types.Block, rank uint64, target *types.ValidatorSet, transitions []*types.EpochTransition, permit mpa.StartupApplicationRecoveryPermit) error {
 			installs++
 			if rank != 2 || !bytes.Equal(original.Hash, block.Hash) || target.Epoch != 3 || len(transitions) != 1 {
 				t.Fatal("later generation lost its original task binding")
 			}
-			if err := hotstuff.ValidateStartupApplicationRecoveryPermit(permit, fixture.record); err != nil {
+			if err := mpa.ValidateStartupApplicationRecoveryPermit(permit, fixture.record); err != nil {
 				t.Fatalf("confirmed historical installation was excluded: %v", err)
 			}
 			changed := fixture.record
 			changed.Request.ActivationRank++
-			if err := hotstuff.ValidateStartupApplicationRecoveryPermit(permit, changed); err == nil {
+			if err := mpa.ValidateStartupApplicationRecoveryPermit(permit, changed); err == nil {
 				t.Fatal("substituted historical installation obtained recovery authority")
 			}
 			recoveredRegistry, err := ebcrypto.RestoreKeyRegistry(fixture.record.Lanes[0].RegistrySnapshot, fixture.coordinatorConfig.AuthorityKeys)
@@ -526,7 +526,7 @@ func testCertifiedStartupApplicationAfterPriorGenerationMode(t *testing.T, membe
 			}
 			recoveredContext := fixture.contexts[0]
 			recoveredContext.KeyRegistry = recoveredRegistry
-			if err := installCertifiedClusterActivationWithRecoveryPermit(fixture.record, map[uint64]reconfig.LaneSecurityContext{0: recoveredContext}, fixture.recoveryPermit, fixture.membership, fixture.engines, nil, "", nil, fixture.ledgerAuthority, true, true, executor, permit); err != nil {
+			if err := installCertifiedClusterActivationWithRecoveryPermit(fixture.record, map[uint64]dmr.LaneSecurityContext{0: recoveredContext}, fixture.recoveryPermit, fixture.membership, fixture.engines, nil, "", nil, fixture.ledgerAuthority, true, true, executor, permit); err != nil {
 				t.Fatalf("confirmed historical consumers did not restore: %v", err)
 			}
 			return incomplete
@@ -534,7 +534,7 @@ func testCertifiedStartupApplicationAfterPriorGenerationMode(t *testing.T, membe
 			t.Fatalf("historical restoration completed the new installation: repaired=%v err=%v installs=%d", repaired, err, installs)
 		}
 		pending, ok := executor.ReceiptForRank(2)
-		if !ok || pending.Status != hotstuff.ReceiptPrepared || hotstuff.ReconcileCertifiedStartup(vector).Ready || !fixture.engines[0].VotingFenced() {
+		if !ok || pending.Status != mpa.ReceiptPrepared || mpa.ReconcileCertifiedStartup(vector).Ready || !fixture.engines[0].VotingFenced() {
 			t.Fatal("partial historical replay released the unfinished new task")
 		}
 		return
@@ -546,7 +546,7 @@ func testCertifiedStartupApplicationAfterPriorGenerationMode(t *testing.T, membe
 	if err != nil {
 		t.Fatal(err)
 	}
-	if decision := hotstuff.ReconcileCertifiedStartup(vector); !decision.Ready || decision.RecoveredAck == nil || decision.RecoveredAck.Rank != 2 {
+	if decision := mpa.ReconcileCertifiedStartup(vector); !decision.Ready || decision.RecoveredAck == nil || decision.RecoveredAck.Rank != 2 {
 		t.Fatalf("second generation did not retain its exact position: %+v", decision)
 	}
 	retained, ok := executor.ReceiptForRank(1)
@@ -557,17 +557,17 @@ func testCertifiedStartupApplicationAfterPriorGenerationMode(t *testing.T, membe
 }
 
 type certifiedInstallerFixture struct {
-	record            reconfig.ClusterActivationRecord
-	permit            reconfig.CertifiedInstallPermit
-	recoveryPermit    reconfig.CertifiedInstallPermit
-	contexts          map[uint64]reconfig.LaneSecurityContext
+	record            dmr.ClusterActivationRecord
+	permit            dmr.CertifiedInstallPermit
+	recoveryPermit    dmr.CertifiedInstallPermit
+	contexts          map[uint64]dmr.LaneSecurityContext
 	membership        *membership.MembershipManager
-	engines           []*hotstuff.Engine
-	ledgerAuthority   *adaptive.DeploymentFaultLedgerAuthority
+	engines           []*mpa.Engine
+	ledgerAuthority   *sea.DeploymentFaultLedgerAuthority
 	block             *types.Block
 	oldPrivateKeys    map[uint64]ed25519.PrivateKey
 	newPrivateKeys    map[uint64]ed25519.PrivateKey
-	coordinatorConfig reconfig.CertifiedActivationCoordinatorConfig
+	coordinatorConfig dmr.CertifiedActivationCoordinatorConfig
 	authorityPrivate  ed25519.PrivateKey
 }
 
@@ -678,15 +678,15 @@ func newCertifiedInstallerFixtureWithReserve(t *testing.T, originalRecoveryTask,
 	if err != nil {
 		t.Fatal(err)
 	}
-	votingGroup := hotstuff.NewCertifiedVotingGroup()
-	options := hotstuff.DefaultEngineOptions()
+	votingGroup := mpa.NewCertifiedVotingGroup()
+	options := mpa.DefaultEngineOptions()
 	options.DeploymentVersion = deploymentVersion
 	options.ConsensusSigner = oldSigner
 	options.KeyRegistry = registry
-	options.ConsensusSafetyStore = hotstuff.NewMemoryConsensusSafetyStore()
+	options.ConsensusSafetyStore = mpa.NewMemoryConsensusSafetyStore()
 	options.VotingGroup = votingGroup
 	options.AllowLegacyExperimentKeys = false
-	engine := hotstuff.NewEngineWithInstanceAndOptions(
+	engine := mpa.NewEngineWithInstanceAndOptions(
 		1,
 		&types.Keypair{PublicKey: oldSigner.PublicKey(), PrivateKey: oldPrivateKeys[1]},
 		oldSet,
@@ -734,11 +734,11 @@ func newCertifiedInstallerFixtureWithReserve(t *testing.T, originalRecoveryTask,
 	if !committedBlock.HasCanonicalHash() {
 		t.Fatal("canonical installer block hash did not self-verify")
 	}
-	transitionValue := reconfig.Transition{
+	transitionValue := dmr.Transition{
 		Version: 2, OldConfigID: 1, NewConfigID: 2,
 		OldMembers: append([]uint64(nil), oldMembers...), NewMembers: append([]uint64(nil), newMembers...),
 	}
-	transitionDigest := reconfig.CanonicalTransitionDigest(transitionValue)
+	transitionDigest := dmr.CanonicalTransitionDigest(transitionValue)
 	oldQuorum := len(oldMembers) - 1
 	newQuorum := len(newMembers) - 1
 	oldQC := installerDecisionCertificate(t, 1, activationPosition, transitionDigest[:], oldDomain, oldMembers[:oldQuorum], types.SigningPurposeQC, oldPrivateKeys)
@@ -752,7 +752,7 @@ func newCertifiedInstallerFixtureWithReserve(t *testing.T, originalRecoveryTask,
 	snapshotDigest := installerFixtureDigest("certified-installer-snapshot")
 	predecessorPrefixDigest := installerFixtureDigest("certified-installer-predecessor-prefix-v2")
 	requestID := installerFixtureDigest("certified-installer-request-v2")
-	request := reconfig.ActivationRequest{
+	request := dmr.ActivationRequest{
 		CommittedBlockHash: append([]byte(nil), committedBlock.Hash...),
 		ActivationRank:     activationPosition,
 		ActivationHeight:   activationPosition,
@@ -767,7 +767,7 @@ func newCertifiedInstallerFixtureWithReserve(t *testing.T, originalRecoveryTask,
 	}
 	stateSyncCertificates := installerStateSyncCertificates(t, transitionValue, oldQC, newDomain, request.CommittedBlockHash, stateRoot, snapshotDigest, predecessorPrefixDigest, requestID, oldPrivateKeys, newPrivateKeys, oldMembers[:oldQuorum])
 	closingCertificateDigest := installerDecisionCertificateDigest(oldQC)
-	cut := reconfig.CertifiedLaneCut{
+	cut := dmr.CertifiedLaneCut{
 		Lane: lane, CommittedHeight: oldQC.Height,
 		CommittedBlockHash: append([]byte(nil), request.CommittedBlockHash...),
 		OldDomain:          oldDomain, NewDomain: newDomain,
@@ -780,13 +780,13 @@ func newCertifiedInstallerFixtureWithReserve(t *testing.T, originalRecoveryTask,
 		t.Fatalf("canonical installer lane cut: %v", err)
 	}
 	rootDigest := sha256.Sum256([]byte("certified-installer-deployment-root"))
-	ledger, err := adaptive.NewDeploymentFaultLedger(
-		[]adaptive.PipelineIdentityRecord{{InstanceID: lane, Members: append([]uint64(nil), oldMembers...), Budget: adaptive.CertifiedFaultBudget{Value: 1, Version: 1}}},
+	ledger, err := sea.NewDeploymentFaultLedger(
+		[]sea.PipelineIdentityRecord{{InstanceID: lane, Members: append([]uint64(nil), oldMembers...), Budget: sea.CertifiedFaultBudget{Value: 1, Version: 1}}},
 		1,
 		[]uint64{100, 101, 102, 103},
 		1,
 		0,
-		adaptive.DeploymentFaultAuthority{
+		sea.DeploymentFaultAuthority{
 			DeploymentVersion: deploymentVersion,
 			ConfigVersion:     1,
 			IssuerKeyID:       "deployment-ca",
@@ -797,32 +797,32 @@ func newCertifiedInstallerFixtureWithReserve(t *testing.T, originalRecoveryTask,
 	if err != nil {
 		t.Fatal(err)
 	}
-	ledgerAuthority, err := adaptive.NewDeploymentFaultLedgerAuthority(ledger)
+	ledgerAuthority, err := sea.NewDeploymentFaultLedgerAuthority(ledger)
 	if err != nil {
 		t.Fatal(err)
 	}
-	budget := adaptive.CertifiedFaultBudget{Value: 1, Version: 2}
+	budget := sea.CertifiedFaultBudget{Value: 1, Version: 2}
 	authorityState, err := ledgerAuthority.BuildSuccessorState(request, budget, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	membershipPayload, err := reconfig.CanonicalMembershipTransitionBytes(request, authorityState, []reconfig.CertifiedLaneCut{cut})
+	membershipPayload, err := dmr.CanonicalMembershipTransitionBytes(request, authorityState, []dmr.CertifiedLaneCut{cut})
 	if err != nil {
 		t.Fatalf("canonical installer membership payload: %v", err)
 	}
 	membershipPayloadDigest := sha256.Sum256(membershipPayload)
 	gbcDigest := installerFixtureDigest("certified-installer-gbc-commit-v2")
-	gbcCertificate := reconfig.GBCCommitCertificate{
+	gbcCertificate := dmr.GBCCommitCertificate{
 		DeploymentVersion: deploymentVersion, Epoch: 1, CommitteeVersion: 1, MetadataHeight: 1,
-		EntryType: reconfig.GBCEntryTypeMembership, Payload: append([]byte(nil), membershipPayload...),
-		ConfigID: 2, Lane: reconfig.GBCLane, Digest: append([]byte(nil), gbcDigest...),
+		EntryType: dmr.GBCEntryTypeMembership, Payload: append([]byte(nil), membershipPayload...),
+		ConfigID: 2, Lane: dmr.GBCLane, Digest: append([]byte(nil), gbcDigest...),
 		PayloadDigest: append([]byte(nil), membershipPayloadDigest[:]...), Signers: []uint64{100, 101, 102}, Quorum: 3,
 	}
-	evidence := reconfig.ActivationEvidenceBundle{
+	evidence := dmr.ActivationEvidenceBundle{
 		Budget: budget, AuthorityState: append([]byte(nil), authorityState...),
-		Lanes: []reconfig.LaneActivationEvidence{{
+		Lanes: []dmr.LaneActivationEvidence{{
 			Lane: lane, OldDecisionQC: oldQC,
-			Preparation: reconfig.Preparation{StateSyncCertificates: stateSyncCertificates, Bridge: reconfig.BridgeCertificate{
+			Preparation: dmr.Preparation{StateSyncCertificates: stateSyncCertificates, Bridge: dmr.BridgeCertificate{
 				TransitionVersion: 2, OldConfigID: 1, NewConfigID: 2,
 				TransitionDigest: append([]byte(nil), transitionDigest[:]...), LockDigest: append([]byte(nil), oldQC.Digest...),
 				OldDecisionQC: oldQC, NewPrepareQC: newQC,
@@ -838,14 +838,14 @@ func newCertifiedInstallerFixtureWithReserve(t *testing.T, originalRecoveryTask,
 	// install permits. This keeps the test fixture on the same canonical V2
 	// lane-cut/record path as production instead of reconstructing private
 	// digest algorithms in the command package.
-	installed := map[uint64]reconfig.InstalledConfiguration{lane: {
+	installed := map[uint64]dmr.InstalledConfiguration{lane: {
 		Version: 1, ID: 1, Domain: oldDomain, Members: append([]uint64(nil), oldMembers...),
-		Budget: adaptive.CertifiedFaultBudget{Value: 1, Version: 1},
+		Budget: sea.CertifiedFaultBudget{Value: 1, Version: 1},
 	}}
-	var generatedRecord reconfig.ClusterActivationRecord
-	var generatedPermit reconfig.CertifiedInstallPermit
-	coordinatorStore := reconfig.NewMemoryClusterActivationStore()
-	coordinatorConfig := reconfig.CertifiedActivationCoordinatorConfig{
+	var generatedRecord dmr.ClusterActivationRecord
+	var generatedPermit dmr.CertifiedInstallPermit
+	coordinatorStore := dmr.NewMemoryClusterActivationStore()
+	coordinatorConfig := dmr.CertifiedActivationCoordinatorConfig{
 		LocalIdentity: 1, DeploymentVersion: deploymentVersion,
 		InstalledByLane: installed, RegistriesByLane: map[uint64]*ebcrypto.KeyRegistry{lane: registry},
 		AuthorityKeys: map[string]ed25519.PublicKey{"deployment-ca": authorityPublic},
@@ -859,41 +859,41 @@ func newCertifiedInstallerFixtureWithReserve(t *testing.T, originalRecoveryTask,
 			}
 			return ebcrypto.NewEd25519ConsensusSigner(identityID, domain, privateKey)
 		}),
-		EvidenceProvider: reconfig.ActivationEvidenceProviderFunc(func(reconfig.ActivationRequest) (reconfig.ActivationEvidenceBundle, error) {
+		EvidenceProvider: dmr.ActivationEvidenceProviderFunc(func(dmr.ActivationRequest) (dmr.ActivationEvidenceBundle, error) {
 			return evidence, nil
 		}),
-		AuthorityValidator: reconfig.ActivationAuthorityStateValidatorFunc(func(request reconfig.ActivationRequest, budget reconfig.CertifiedFaultBudget, retirements []types.IdentityRetirementCertificate, state []byte) error {
+		AuthorityValidator: dmr.ActivationAuthorityStateValidatorFunc(func(request dmr.ActivationRequest, budget dmr.CertifiedFaultBudget, retirements []types.IdentityRetirementCertificate, state []byte) error {
 			return ledgerAuthority.ValidateAuthorityState(request, budget, retirements, state)
 		}),
-		Anchor: reconfig.TransitionAnchorFunc(func([]byte, uint64) (reconfig.GBCCommitCertificate, error) {
+		Anchor: dmr.TransitionAnchorFunc(func([]byte, uint64) (dmr.GBCCommitCertificate, error) {
 			return gbcCertificate, nil
 		}),
-		HandoffAuthority: reconfig.HandoffFenceAuthorityFunc(func(statement types.HandoffFenceStatement, members []uint64, quorum int, verificationRegistry *ebcrypto.KeyRegistry) (reconfig.HandoffFenceCertificate, error) {
-			certificate := reconfig.HandoffFenceCertificate{Statement: statement, Quorum: quorum}
+		HandoffAuthority: dmr.HandoffFenceAuthorityFunc(func(statement types.HandoffFenceStatement, members []uint64, quorum int, verificationRegistry *ebcrypto.KeyRegistry) (dmr.HandoffFenceCertificate, error) {
+			certificate := dmr.HandoffFenceCertificate{Statement: statement, Quorum: quorum}
 			if quorum <= 0 || quorum > len(members) {
-				return reconfig.HandoffFenceCertificate{}, fmt.Errorf("invalid handoff quorum %d", quorum)
+				return dmr.HandoffFenceCertificate{}, fmt.Errorf("invalid handoff quorum %d", quorum)
 			}
 			for _, identityID := range members[:quorum] {
 				signer, signerErr := ebcrypto.NewEd25519ConsensusSigner(identityID, statement.OldDomain, oldPrivateKeys[identityID])
 				if signerErr != nil {
-					return reconfig.HandoffFenceCertificate{}, signerErr
+					return dmr.HandoffFenceCertificate{}, signerErr
 				}
 				fencer, ok := interface{}(signer).(ebcrypto.HandoffFenceSigner)
 				if !ok {
-					return reconfig.HandoffFenceCertificate{}, fmt.Errorf("old signer %d lacks handoff fencing", identityID)
+					return dmr.HandoffFenceCertificate{}, fmt.Errorf("old signer %d lacks handoff fencing", identityID)
 				}
 				share, shareErr := fencer.FenceAndSign(statement)
 				if shareErr != nil {
-					return reconfig.HandoffFenceCertificate{}, shareErr
+					return dmr.HandoffFenceCertificate{}, shareErr
 				}
 				certificate.Signatures = append(certificate.Signatures, share)
 			}
-			if !reconfig.VerifyHandoffFenceCertificate(verificationRegistry, certificate, members, quorum) {
-				return reconfig.HandoffFenceCertificate{}, fmt.Errorf("handoff fence failed verification")
+			if !dmr.VerifyHandoffFenceCertificate(verificationRegistry, certificate, members, quorum) {
+				return dmr.HandoffFenceCertificate{}, fmt.Errorf("handoff fence failed verification")
 			}
 			return certificate, nil
 		}),
-		StateSnapshots: reconfig.LocalStateSnapshotManagerFunc(func(certificate types.StateSyncCertificate, verificationRegistry *ebcrypto.KeyRegistry) error {
+		StateSnapshots: dmr.LocalStateSnapshotManagerFunc(func(certificate types.StateSyncCertificate, verificationRegistry *ebcrypto.KeyRegistry) error {
 			v2, v2Err := certificate.V2Certificate()
 			if v2Err != nil || verificationRegistry == nil || !verificationRegistry.VerifyStateSyncTargetAcknowledgementV2(v2.Statement, v2.TargetAcknowledgement) {
 				return fmt.Errorf("state-sync target acknowledgement failed verification")
@@ -901,7 +901,7 @@ func newCertifiedInstallerFixtureWithReserve(t *testing.T, originalRecoveryTask,
 			return nil
 		}),
 		Store: coordinatorStore,
-		CertifiedInstaller: reconfig.CertifiedClusterActivationInstallerFunc(func(record reconfig.ClusterActivationRecord, contexts map[uint64]reconfig.LaneSecurityContext, permit reconfig.CertifiedInstallPermit, recovering bool) error {
+		CertifiedInstaller: dmr.CertifiedClusterActivationInstallerFunc(func(record dmr.ClusterActivationRecord, contexts map[uint64]dmr.LaneSecurityContext, permit dmr.CertifiedInstallPermit, recovering bool) error {
 			if recovering {
 				return fmt.Errorf("unexpected recovery while creating live permit")
 			}
@@ -916,12 +916,12 @@ func newCertifiedInstallerFixtureWithReserve(t *testing.T, originalRecoveryTask,
 			return nil
 		}),
 		RequireCertifiedInstaller: true,
-		GBCCertificateValid: func(certificate reconfig.GBCCommitCertificate) bool {
-			return certificate.CommitteeVersion == 1 && certificate.Lane == reconfig.GBCLane && certificate.Quorum == 3 && certificate.HasQuorum()
+		GBCCertificateValid: func(certificate dmr.GBCCommitCertificate) bool {
+			return certificate.CommitteeVersion == 1 && certificate.Lane == dmr.GBCLane && certificate.Quorum == 3 && certificate.HasQuorum()
 		},
 		RetirementValid: func(types.IdentityRetirementCertificate) bool { return false },
 	}
-	coordinator, err := reconfig.NewCertifiedActivationCoordinator(coordinatorConfig)
+	coordinator, err := dmr.NewCertifiedActivationCoordinator(coordinatorConfig)
 	if err != nil {
 		t.Fatalf("build canonical installer coordinator: %v", err)
 	}
@@ -939,18 +939,18 @@ func newCertifiedInstallerFixtureWithReserve(t *testing.T, originalRecoveryTask,
 	// obtain the recovery-mode permit. The callback is intentionally a no-op:
 	// Recover has already restored the installed-voting registry snapshot, and
 	// the command installer below is the consumer being tested.
-	var generatedRecoveryPermit reconfig.CertifiedInstallPermit
+	var generatedRecoveryPermit dmr.CertifiedInstallPermit
 	recoveryConfig := coordinatorConfig
 	recoveryConfig.InstalledByLane = installed
 	recoveryConfig.RegistriesByLane = map[uint64]*ebcrypto.KeyRegistry{lane: registry}
-	recoveryConfig.CertifiedInstaller = reconfig.CertifiedClusterActivationInstallerFunc(func(record reconfig.ClusterActivationRecord, _ map[uint64]reconfig.LaneSecurityContext, permit reconfig.CertifiedInstallPermit, recovering bool) error {
+	recoveryConfig.CertifiedInstaller = dmr.CertifiedClusterActivationInstallerFunc(func(record dmr.ClusterActivationRecord, _ map[uint64]dmr.LaneSecurityContext, permit dmr.CertifiedInstallPermit, recovering bool) error {
 		if !recovering {
 			return fmt.Errorf("expected recovery permit")
 		}
 		generatedRecoveryPermit = permit
 		return nil
 	})
-	recoveryCoordinator, err := reconfig.NewCertifiedActivationCoordinator(recoveryConfig)
+	recoveryCoordinator, err := dmr.NewCertifiedActivationCoordinator(recoveryConfig)
 	if err != nil {
 		t.Fatalf("build canonical recovery coordinator: %v", err)
 	}
@@ -974,8 +974,8 @@ func newCertifiedInstallerFixtureWithReserve(t *testing.T, originalRecoveryTask,
 	}
 	return certifiedInstallerFixture{
 		record: generatedRecord, permit: generatedPermit, recoveryPermit: generatedRecoveryPermit,
-		contexts:   map[uint64]reconfig.LaneSecurityContext{lane: {Domain: newDomain, Signer: newSigner, KeyRegistry: stagedRegistry}},
-		membership: membership.NewMembershipManager(oldValidators), engines: []*hotstuff.Engine{engine}, ledgerAuthority: ledgerAuthority,
+		contexts:   map[uint64]dmr.LaneSecurityContext{lane: {Domain: newDomain, Signer: newSigner, KeyRegistry: stagedRegistry}},
+		membership: membership.NewMembershipManager(oldValidators), engines: []*mpa.Engine{engine}, ledgerAuthority: ledgerAuthority,
 		block: committedBlock, oldPrivateKeys: oldPrivateKeys, newPrivateKeys: newPrivateKeys, coordinatorConfig: coordinatorConfig,
 		authorityPrivate: authorityPrivate,
 	}
@@ -1004,7 +1004,7 @@ func installerFixtureDigest(label string) []byte {
 // Keeping the test helper's field ordering and canonical sorting identical to
 // production is important: a request-bound permit must not be made valid by a
 // test-only digest convention.
-func installerActivationRequestDigest(request reconfig.ActivationRequest) [32]byte {
+func installerActivationRequestDigest(request dmr.ActivationRequest) [32]byte {
 	canonical := request
 	canonical.CommittedBlockHash = append([]byte(nil), request.CommittedBlockHash...)
 	canonical.Lanes = append([]uint64(nil), request.Lanes...)
@@ -1067,9 +1067,9 @@ func installerActivationRequestDigest(request reconfig.ActivationRequest) [32]by
 	return sha256.Sum256(payload)
 }
 
-func installerDecisionCertificate(t *testing.T, configID, height uint64, digest []byte, domain types.SigningDomain, signers []uint64, purpose types.SigningPurpose, privateKeys map[uint64]ed25519.PrivateKey) reconfig.DecisionCertificate {
+func installerDecisionCertificate(t *testing.T, configID, height uint64, digest []byte, domain types.SigningDomain, signers []uint64, purpose types.SigningPurpose, privateKeys map[uint64]ed25519.PrivateKey) dmr.DecisionCertificate {
 	t.Helper()
-	certificate := reconfig.DecisionCertificate{
+	certificate := dmr.DecisionCertificate{
 		ConfigID: configID, Height: height, Digest: append([]byte(nil), digest...),
 		Signers: append([]uint64(nil), signers...), Quorum: len(signers), Domain: domain, Purpose: purpose,
 	}
@@ -1091,9 +1091,9 @@ func installerDecisionCertificate(t *testing.T, configID, height uint64, digest 
 	return certificate
 }
 
-func installerStateSyncCertificates(t *testing.T, transition reconfig.Transition, oldQC reconfig.DecisionCertificate, newDomain types.SigningDomain, committedBlockHash, stateRoot, snapshotDigest, predecessorPrefixDigest, requestID []byte, oldPrivateKeys, newPrivateKeys map[uint64]ed25519.PrivateKey, oldMembers []uint64) []types.StateSyncCertificate {
+func installerStateSyncCertificates(t *testing.T, transition dmr.Transition, oldQC dmr.DecisionCertificate, newDomain types.SigningDomain, committedBlockHash, stateRoot, snapshotDigest, predecessorPrefixDigest, requestID []byte, oldPrivateKeys, newPrivateKeys map[uint64]ed25519.PrivateKey, oldMembers []uint64) []types.StateSyncCertificate {
 	t.Helper()
-	transitionDigest := reconfig.CanonicalTransitionDigest(transition)
+	transitionDigest := dmr.CanonicalTransitionDigest(transition)
 	certificates := make([]types.StateSyncCertificate, 0, len(transition.NewMembers))
 	for _, targetID := range transition.NewMembers {
 		statement := types.StateSyncStatementV2{
@@ -1205,7 +1205,7 @@ func installerEpochKeyCertificates(t *testing.T, oldDomain, newDomain types.Sign
 	return certificates
 }
 
-func installerDecisionCertificateDigest(certificate reconfig.DecisionCertificate) [32]byte {
+func installerDecisionCertificateDigest(certificate dmr.DecisionCertificate) [32]byte {
 	canonical := certificate
 	canonical.Digest = append([]byte(nil), certificate.Digest...)
 	canonical.Signers = append([]uint64(nil), certificate.Signers...)
@@ -1245,7 +1245,7 @@ func TestInstallCertifiedClusterActivationPublishesActivatedCoordinatorContexts(
 		t.Fatalf("membership successor was not installed: %+v", got)
 	}
 	if got := fixture.engines[0].GetCurrentValidatorSet(); got == nil || got.Epoch != 2 {
-		t.Fatalf("HotStuff successor was not installed: %+v", got)
+		t.Fatalf("MPA successor was not installed: %+v", got)
 	}
 }
 
@@ -1286,7 +1286,7 @@ func TestInstallCertifiedClusterActivationReconcilesDurableInstalledSnapshot(t *
 		t.Fatalf("recovery did not reconcile membership: %+v", got)
 	}
 	if got := fixture.engines[0].GetCurrentValidatorSet(); got == nil || got.Epoch != 2 {
-		t.Fatalf("recovery did not reconcile HotStuff: %+v", got)
+		t.Fatalf("recovery did not reconcile MPA: %+v", got)
 	}
 }
 
@@ -1355,6 +1355,6 @@ func assertInstallerConsumersAtEpoch(t *testing.T, fixture certifiedInstallerFix
 		t.Fatalf("membership epoch=%+v, want %d", got, epoch)
 	}
 	if got := fixture.engines[0].GetCurrentValidatorSet(); got == nil || got.Epoch != epoch {
-		t.Fatalf("HotStuff epoch=%+v, want %d", got, epoch)
+		t.Fatalf("MPA epoch=%+v, want %d", got, epoch)
 	}
 }

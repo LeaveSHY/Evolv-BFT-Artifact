@@ -13,8 +13,8 @@ import (
 	"testing"
 
 	"evolvbft/evolvbft/bootstrap"
-	"evolvbft/evolvbft/consensus/hotstuff"
-	"evolvbft/evolvbft/consensus/reconfig"
+	"evolvbft/evolvbft/consensus/dmr"
+	"evolvbft/evolvbft/consensus/mpa"
 	ebcrypto "evolvbft/evolvbft/crypto"
 	"evolvbft/evolvbft/types"
 )
@@ -33,9 +33,9 @@ func newRuntimeReferenceSnapshotFixture(t *testing.T) runtimeReferenceSnapshotFi
 	f.manifest = &bootstrap.GenesisManifest{DeploymentAuthorities: []bootstrap.DeploymentAuthorityManifest{{KeyID: "operator", PublicKeyHex: hex.EncodeToString(f.operator.Public().(ed25519.PublicKey))}}}
 	for _, version := range []uint64{1, 2, 3} {
 		businessDomain := version + 8 // Business and consensus coordinates are distinct.
-		config := hotstuff.ReferenceConfig{Domain: businessDomain, Selector: hotstuff.ReferencePayloadDigest([]byte("all-current-v1")), Detector: []byte("byte-sum-v1"), Width: 2, Threshold: 1,
-			Genesis: []hotstuff.ReferenceLineage{{Group: 1, Device: 3, Credential: 1, Generation: 1}}, Users: []hotstuff.ReferenceUserKey{{Domain: businessDomain, Group: 1, Device: 3, Credential: 1, Key: key}},
-			Groups: []hotstuff.ReferenceGroupAuthority{{Group: 1, Observer: 5, Adapter: 6, ObserverKey: key, AdapterKey: key, Policy: bytes.Repeat([]byte{5}, 32)}}, RecoveryKeys: []hotstuff.ReferenceRecoveryAuthority{{Group: 1, Device: 3, Key: key}}}
+		config := mpa.ReferenceConfig{Domain: businessDomain, Selector: mpa.ReferencePayloadDigest([]byte("all-current-v1")), Detector: []byte("byte-sum-v1"), Width: 2, Threshold: 1,
+			Genesis: []mpa.ReferenceLineage{{Group: 1, Device: 3, Credential: 1, Generation: 1}}, Users: []mpa.ReferenceUserKey{{Domain: businessDomain, Group: 1, Device: 3, Credential: 1, Key: key}},
+			Groups: []mpa.ReferenceGroupAuthority{{Group: 1, Observer: 5, Adapter: 6, ObserverKey: key, AdapterKey: key, Policy: bytes.Repeat([]byte{5}, 32)}}, RecoveryKeys: []mpa.ReferenceRecoveryAuthority{{Group: 1, Device: 3, Key: key}}}
 		genesis := referenceApplicationGenesis{Version: 1, DeploymentVersion: 4, ConfigVersion: version, IssuerKeyID: "operator", Config: config}
 		genesis.Signature = ed25519.Sign(f.operator, referenceApplicationGenesisSigningBytes(genesis))
 		f.configurations[version], _ = json.Marshal(genesis)
@@ -48,7 +48,7 @@ func newRuntimeReferenceSnapshotFixture(t *testing.T) runtimeReferenceSnapshotFi
 	return f
 }
 
-func (f runtimeReferenceSnapshotFixture) open(t *testing.T) *hotstuff.FileDurableApplication {
+func (f runtimeReferenceSnapshotFixture) open(t *testing.T) *mpa.FileDurableApplication {
 	t.Helper()
 	app, err := openConfiguredDurableApplication(f.applicationPath, f.genesisPath, f.manifest, 4, 1)
 	if err != nil {
@@ -57,22 +57,22 @@ func (f runtimeReferenceSnapshotFixture) open(t *testing.T) *hotstuff.FileDurabl
 	return app
 }
 
-func (f runtimeReferenceSnapshotFixture) effect(t *testing.T, app *hotstuff.FileDurableApplication, version, rank uint64) {
+func (f runtimeReferenceSnapshotFixture) effect(t *testing.T, app *mpa.FileDurableApplication, version, rank uint64) {
 	t.Helper()
 	state, err := app.ReferenceStateSnapshot()
 	if err != nil {
 		t.Fatal(err)
 	}
 	lineage := state.Current[0]
-	open := hotstuff.ReferenceOpen{Subject: hotstuff.ReferenceSubject{Domain: version + 8, Group: lineage.Group, Device: lineage.Device, Generation: lineage.Generation, Credential: lineage.Credential},
-		Ordinal: lineage.Ordinal, Purpose: "payload", Payload: []byte("actual business"), Selector: hotstuff.ReferencePayloadDigest([]byte("all-current-v1")), Cursor: state.Cursor, Root: state.Root, Deadline: 10}
-	open.PayloadDigest = hotstuff.ReferencePayloadDigest(open.Payload)
-	open.Challenge = hotstuff.ReferenceOpenChallenge(open)
-	opening := hotstuff.ReferenceEntry{Version: 1, Kind: "open", Open: &open}
-	value := hotstuff.ReferenceValue{Bytes: []byte{1}, PayloadDigest: open.PayloadDigest, Observer: 5}
-	resolve := hotstuff.ReferenceEntry{Version: 1, Kind: "resolve", Open: &open, Value: &value}
-	for index, entry := range []hotstuff.ReferenceEntry{opening, resolve} {
-		signingBytes, err := hotstuff.ReferenceSigningBytes(entry)
+	open := mpa.ReferenceOpen{Subject: mpa.ReferenceSubject{Domain: version + 8, Group: lineage.Group, Device: lineage.Device, Generation: lineage.Generation, Credential: lineage.Credential},
+		Ordinal: lineage.Ordinal, Purpose: "payload", Payload: []byte("actual business"), Selector: mpa.ReferencePayloadDigest([]byte("all-current-v1")), Cursor: state.Cursor, Root: state.Root, Deadline: 10}
+	open.PayloadDigest = mpa.ReferencePayloadDigest(open.Payload)
+	open.Challenge = mpa.ReferenceOpenChallenge(open)
+	opening := mpa.ReferenceEntry{Version: 1, Kind: "open", Open: &open}
+	value := mpa.ReferenceValue{Bytes: []byte{1}, PayloadDigest: open.PayloadDigest, Observer: 5}
+	resolve := mpa.ReferenceEntry{Version: 1, Kind: "resolve", Open: &open, Value: &value}
+	for index, entry := range []mpa.ReferenceEntry{opening, resolve} {
+		signingBytes, err := mpa.ReferenceSigningBytes(entry)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -81,11 +81,11 @@ func (f runtimeReferenceSnapshotFixture) effect(t *testing.T, app *hotstuff.File
 		} else {
 			entry.Signature = ed25519.Sign(f.actor, signingBytes)
 		}
-		raw, err := hotstuff.EncodeReferenceEntry(entry)
+		raw, err := mpa.EncodeReferenceEntry(entry)
 		if err != nil {
 			t.Fatal(err)
 		}
-		block := &types.Block{Height: rank + uint64(index), Data: raw, Hash: hotstuff.ReferencePayloadDigest(raw)}
+		block := &types.Block{Height: rank + uint64(index), Data: raw, Hash: mpa.ReferencePayloadDigest(raw)}
 		state, err = app.ReferenceStateSnapshot()
 		if err != nil {
 			t.Fatal(err)
@@ -100,17 +100,17 @@ func (f runtimeReferenceSnapshotFixture) effect(t *testing.T, app *hotstuff.File
 	}
 }
 
-func runtimeReferenceSnapshotBinding(version uint64) reconfig.StateSnapshot {
-	return reconfig.StateSnapshot{TransitionVersion: version, OldConfigID: version, NewConfigID: version + 1, CommittedHeight: 40,
+func runtimeReferenceSnapshotBinding(version uint64) dmr.StateSnapshot {
+	return dmr.StateSnapshot{TransitionVersion: version, OldConfigID: version, NewConfigID: version + 1, CommittedHeight: 40,
 		CommittedBlockHash: bytes.Repeat([]byte{1}, 32), TransitionDigest: bytes.Repeat([]byte{2}, 32), PredecessorPrefixDigest: bytes.Repeat([]byte{3}, 32), RequestID: bytes.Repeat([]byte{4}, 32), SnapshotEnd: 40,
 		OldDomain: types.SigningDomain{DeploymentVersion: 4, ConfigID: version, Epoch: version}, NewDomain: types.SigningDomain{DeploymentVersion: 4, ConfigID: version + 1, Epoch: version + 1}}
 }
 
-func runtimeReferenceSnapshotCertificate(t *testing.T, f runtimeReferenceSnapshotFixture, snapshot reconfig.StateSnapshot, app *hotstuff.FileDurableApplication) (types.StateSyncCertificate, types.StateSyncAuthorityContextV2, *ebcrypto.KeyRegistry, ebcrypto.ConsensusSignerProvider) {
+func runtimeReferenceSnapshotCertificate(t *testing.T, f runtimeReferenceSnapshotFixture, snapshot dmr.StateSnapshot, app *mpa.FileDurableApplication) (types.StateSyncCertificate, types.StateSyncAuthorityContextV2, *ebcrypto.KeyRegistry, ebcrypto.ConsensusSignerProvider) {
 	t.Helper()
 	// Build the certificate locally to isolate snapshot consumption and
 	// crash ordering from distributed certificate issuance.
-	digest := reconfig.StateSnapshotDigest(snapshot)
+	digest := dmr.StateSnapshotDigest(snapshot)
 	context := types.StateSyncAuthorityContextV2{TransitionVersion: snapshot.TransitionVersion, OldConfigID: snapshot.OldConfigID, NewConfigID: snapshot.NewConfigID, OldDomain: snapshot.OldDomain, NewDomain: snapshot.NewDomain,
 		TransitionDigest: snapshot.TransitionDigest, CommittedHeight: snapshot.CommittedHeight, CommittedBlockHash: snapshot.CommittedBlockHash, StateRoot: snapshot.StateRoot,
 		SnapshotStart: snapshot.SnapshotStart, SnapshotEnd: snapshot.SnapshotEnd, SnapshotDigest: digest[:], PredecessorPrefixDigest: snapshot.PredecessorPrefixDigest,
@@ -120,7 +120,7 @@ func runtimeReferenceSnapshotCertificate(t *testing.T, f runtimeReferenceSnapsho
 		t.Fatal(err)
 	}
 	keyFor := func(id uint64, domain types.SigningDomain) ed25519.PrivateKey {
-		return ed25519.NewKeyFromSeed(hotstuff.ReferencePayloadDigest([]byte(fmt.Sprintf("snapshot/%d/%v", id, domain))))
+		return ed25519.NewKeyFromSeed(mpa.ReferencePayloadDigest([]byte(fmt.Sprintf("snapshot/%d/%v", id, domain))))
 	}
 	signerFor := func(id uint64, domain types.SigningDomain) ebcrypto.ConsensusSigner {
 		signer, err := ebcrypto.NewEd25519ConsensusSigner(id, domain, keyFor(id, domain))
@@ -181,13 +181,13 @@ func runtimeReferenceSnapshotCertificate(t *testing.T, f runtimeReferenceSnapsho
 }
 
 type runtimeReferenceInstallationCut struct {
-	app *hotstuff.FileDurableApplication
+	app *mpa.FileDurableApplication
 }
 
-func (cut runtimeReferenceInstallationCut) ValidateStateSnapshot(snapshot reconfig.StateSnapshot) error {
+func (cut runtimeReferenceInstallationCut) ValidateStateSnapshot(snapshot dmr.StateSnapshot) error {
 	return cut.app.ValidateStateSnapshot(snapshot)
 }
-func (cut runtimeReferenceInstallationCut) InstallStateSnapshot(snapshot reconfig.StateSnapshot) error {
+func (cut runtimeReferenceInstallationCut) InstallStateSnapshot(snapshot dmr.StateSnapshot) error {
 	if err := cut.app.InstallStateSnapshot(snapshot); err != nil {
 		return err
 	}
@@ -209,13 +209,13 @@ func TestReferenceSnapshotRuntimeAuthenticatedTransferRecoversBeforeAcknowledgem
 		}
 		certificate, authority, registry, provider := runtimeReferenceSnapshotCertificate(t, f, snapshot, app)
 		source, destination := t.TempDir(), t.TempDir()
-		digest := reconfig.StateSnapshotDigest(snapshot)
-		name, _ := reconfig.StateSnapshotFilename(digest[:])
+		digest := dmr.StateSnapshotDigest(snapshot)
+		name, _ := dmr.StateSnapshotFilename(digest[:])
 		raw, _ := json.Marshal(snapshot)
 		if err := os.WriteFile(filepath.Join(source, name), raw, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		manager, err := reconfig.NewFileStateSnapshotManager(reconfig.FileStateSnapshotManagerConfig{LocalIdentity: 1, SourceDirectory: source, StateDirectory: destination, SignerProvider: provider, Application: runtimeReferenceInstallationCut{app}})
+		manager, err := dmr.NewFileStateSnapshotManager(dmr.FileStateSnapshotManagerConfig{LocalIdentity: 1, SourceDirectory: source, StateDirectory: destination, SignerProvider: provider, Application: runtimeReferenceInstallationCut{app}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -242,7 +242,7 @@ func TestReferenceSnapshotRuntimeAuthenticatedTransferRecoversBeforeAcknowledgem
 			t.Fatal(err)
 		}
 		_, _, _, provider = runtimeReferenceSnapshotCertificate(t, f, snapshot, app)
-		manager, err = reconfig.NewFileStateSnapshotManager(reconfig.FileStateSnapshotManagerConfig{LocalIdentity: 1, SourceDirectory: source, StateDirectory: destination, SignerProvider: provider, Application: app})
+		manager, err = dmr.NewFileStateSnapshotManager(dmr.FileStateSnapshotManagerConfig{LocalIdentity: 1, SourceDirectory: source, StateDirectory: destination, SignerProvider: provider, Application: app})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -286,7 +286,7 @@ func TestReferenceSnapshotRuntimeRejectsSelfChosenTargetConfiguration(t *testing
 	original, _ := os.ReadFile(f.applicationPath)
 	for _, kind := range []string{"signature", "deployment", "configuration", "policy", "trailing"} {
 		t.Run(kind, func(t *testing.T) {
-			var payload hotstuff.ReferenceBusinessSnapshot
+			var payload mpa.ReferenceBusinessSnapshot
 			if err := json.Unmarshal(snapshot.Payload, &payload); err != nil {
 				t.Fatal(err)
 			}

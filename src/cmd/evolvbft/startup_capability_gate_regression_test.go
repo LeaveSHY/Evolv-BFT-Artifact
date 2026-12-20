@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	"evolvbft/evolvbft/consensus/hotstuff"
+	"evolvbft/evolvbft/consensus/mpa"
 )
 
 func TestRuntimeStartupUnfenceReportsMissingPermitToCaller(t *testing.T) {
@@ -12,8 +12,8 @@ func TestRuntimeStartupUnfenceReportsMissingPermitToCaller(t *testing.T) {
 	if gate == nil {
 		t.Fatal("startup unfence gate is nil")
 	}
-	if err := gate.Unfence(nil); !errors.Is(err, hotstuff.ErrStartupReleasePermitRequired) {
-		t.Fatalf("pre-permit unfence error=%v, want %v", err, hotstuff.ErrStartupReleasePermitRequired)
+	if err := gate.Unfence(nil); !errors.Is(err, mpa.ErrStartupReleasePermitRequired) {
+		t.Fatalf("pre-permit unfence error=%v, want %v", err, mpa.ErrStartupReleasePermitRequired)
 	}
 	if gate.UnfenceError() == nil {
 		t.Fatal("pre-permit unfence failure was not retained for the coordinator/process caller")
@@ -24,8 +24,8 @@ func TestRuntimeStartupUnfenceReportsMissingPermitToCaller(t *testing.T) {
 }
 
 func TestCertifiedStartupVotingGatePreflightsAllLanesBeforeRelease(t *testing.T) {
-	if err := preflightCertifiedStartupVotingGate(nil, nil); !errors.Is(err, hotstuff.ErrStartupReleasePermitRequired) {
-		t.Fatalf("startup release preflight error=%v, want %v", err, hotstuff.ErrStartupReleasePermitRequired)
+	if err := preflightCertifiedStartupVotingGate(nil, nil); !errors.Is(err, mpa.ErrStartupReleasePermitRequired) {
+		t.Fatalf("startup release preflight error=%v, want %v", err, mpa.ErrStartupReleasePermitRequired)
 	}
 }
 
@@ -55,8 +55,8 @@ func TestRuntimeStartupMutationGateRejectsLiveMutationBeforePermit(t *testing.T)
 	if err := gate.Run(false, func() error {
 		applied = true
 		return nil
-	}); !errors.Is(err, hotstuff.ErrStartupReleasePermitRequired) {
-		t.Fatalf("pre-startup live mutation error=%v, want %v", err, hotstuff.ErrStartupReleasePermitRequired)
+	}); !errors.Is(err, mpa.ErrStartupReleasePermitRequired) {
+		t.Fatalf("pre-startup live mutation error=%v, want %v", err, mpa.ErrStartupReleasePermitRequired)
 	}
 	if applied {
 		t.Fatal("live mutation ran before the complete startup permit")

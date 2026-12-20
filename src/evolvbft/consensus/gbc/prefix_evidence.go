@@ -9,7 +9,7 @@ import (
 	"io"
 	"reflect"
 
-	"evolvbft/evolvbft/consensus/reconfig"
+	"evolvbft/evolvbft/consensus/dmr"
 	"evolvbft/evolvbft/types"
 )
 
@@ -17,11 +17,11 @@ import (
 // durable GBC state.  The returned callback deliberately reloads the state
 // store on every invocation; a prefix read at construction time is not fresh
 // authority for a later identity-retirement decision.
-func (n *Node) DurablePrefixEvidenceVerifier() reconfig.GBCPrefixEvidenceVerifier {
+func (n *Node) DurablePrefixEvidenceVerifier() dmr.GBCPrefixEvidenceVerifier {
 	if n == nil {
 		return nil
 	}
-	return func(evidence reconfig.CertifiedGBCPrefixEvidence, retirement types.IdentityRetirementCertificate) error {
+	return func(evidence dmr.CertifiedGBCPrefixEvidence, retirement types.IdentityRetirementCertificate) error {
 		return n.VerifyCertifiedGBCPrefixEvidence(evidence, retirement)
 	}
 }
@@ -35,7 +35,7 @@ func (n *Node) DurablePrefixEvidenceVerifier() reconfig.GBCPrefixEvidenceVerifie
 // It is used by the runtime authority boundary for global retirements, where
 // accepting a cached or operator-selected prefix would re-open the eviction
 // attack this verifier is intended to close.
-func (n *Node) VerifyFreshGBCPrefixForTransition(transition reconfig.Transition, retirement types.IdentityRetirementCertificate) error {
+func (n *Node) VerifyFreshGBCPrefixForTransition(transition dmr.Transition, retirement types.IdentityRetirementCertificate) error {
 	if n == nil {
 		return errors.New("gbc: nil node while deriving durable transition prefix")
 	}
@@ -45,7 +45,7 @@ func (n *Node) VerifyFreshGBCPrefixForTransition(transition reconfig.Transition,
 	if transition.Version == 0 || transition.NewConfigID <= transition.OldConfigID || len(transition.OldMembers) == 0 || len(transition.NewMembers) == 0 {
 		return errors.New("gbc: transition prefix request is incomplete")
 	}
-	transitionDigest := reconfig.CanonicalTransitionDigest(transition)
+	transitionDigest := dmr.CanonicalTransitionDigest(transition)
 	durable, err := n.stateStore.Load()
 	if err != nil {
 		return fmt.Errorf("gbc: reload durable state for transition prefix: %w", err)
@@ -74,12 +74,12 @@ func (n *Node) VerifyFreshGBCPrefixForTransition(transition reconfig.Transition,
 		n.mu.Unlock()
 		return fmt.Errorf("gbc: recompute durable transition prefix: %w", err)
 	}
-	var candidate *reconfig.CertifiedGBCPrefixEvidence
+	var candidate *dmr.CertifiedGBCPrefixEvidence
 	for _, entry := range durable.CommittedEntries {
 		if entry.Type != EntryMembership {
 			continue
 		}
-		var payload reconfig.MembershipTransitionPayload
+		var payload dmr.MembershipTransitionPayload
 		decoder := json.NewDecoder(bytes.NewReader(entry.Payload))
 		decoder.DisallowUnknownFields()
 		if decodeErr := decoder.Decode(&payload); decodeErr != nil {
@@ -96,7 +96,7 @@ func (n *Node) VerifyFreshGBCPrefixForTransition(transition reconfig.Transition,
 		if certErr != nil {
 			continue
 		}
-		candidateValue := reconfig.CertifiedGBCPrefixEvidence{
+		candidateValue := dmr.CertifiedGBCPrefixEvidence{
 			Version:               1,
 			DeploymentVersion:     entry.DeploymentVersion,
 			OldConfigID:           transition.OldConfigID,
@@ -133,7 +133,7 @@ func (n *Node) VerifyFreshGBCPrefixForTransition(transition reconfig.Transition,
 // evidence.  This method does not verify the deployment authority signature on
 // the retirement certificate; that check remains the responsibility of the
 // independent deployment-fault authority validator.
-func (n *Node) VerifyCertifiedGBCPrefixEvidence(evidence reconfig.CertifiedGBCPrefixEvidence, retirement types.IdentityRetirementCertificate) error {
+func (n *Node) VerifyCertifiedGBCPrefixEvidence(evidence dmr.CertifiedGBCPrefixEvidence, retirement types.IdentityRetirementCertificate) error {
 	if n == nil {
 		return errors.New("gbc: nil node while verifying durable prefix evidence")
 	}
@@ -199,7 +199,7 @@ func (n *Node) VerifyCertifiedGBCPrefixEvidence(evidence reconfig.CertifiedGBCPr
 			// authority match.
 			continue
 		}
-		candidate := reconfig.CertifiedGBCPrefixEvidence{
+		candidate := dmr.CertifiedGBCPrefixEvidence{
 			Version:               evidence.Version,
 			DeploymentVersion:     evidence.DeploymentVersion,
 			OldConfigID:           evidence.OldConfigID,
@@ -263,8 +263,8 @@ func prefixPayloadDigest(payload []byte) []byte {
 	return digest[:]
 }
 
-func verifyMembershipRetirementEntry(entry Entry, evidence reconfig.CertifiedGBCPrefixEvidence) error {
-	var payload reconfig.MembershipTransitionPayload
+func verifyMembershipRetirementEntry(entry Entry, evidence dmr.CertifiedGBCPrefixEvidence) error {
+	var payload dmr.MembershipTransitionPayload
 	decoder := json.NewDecoder(bytes.NewReader(entry.Payload))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&payload); err != nil {

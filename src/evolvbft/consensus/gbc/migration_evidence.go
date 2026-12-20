@@ -6,21 +6,21 @@ import (
 	"errors"
 	"sort"
 
-	"evolvbft/evolvbft/consensus/reconfig"
+	"evolvbft/evolvbft/consensus/dmr"
 	"evolvbft/evolvbft/types"
 	"evolvbft/internal/durable"
 )
 
 // OriginalMigrationControlRulesV3 checks the migration phases in order using
 // the actual local committed prefix. No caller supplies an authorization flag.
-type OriginalMigrationControlRulesV3 struct{ origin reconfig.MigrationOriginV3 }
+type OriginalMigrationControlRulesV3 struct{ origin dmr.MigrationOriginV3 }
 
-func NewOriginalMigrationControlRulesV3(origin reconfig.MigrationOriginV3) (*OriginalMigrationControlRulesV3, error) {
+func NewOriginalMigrationControlRulesV3(origin dmr.MigrationOriginV3) (*OriginalMigrationControlRulesV3, error) {
 	if origin.Validate() != nil {
-		return nil, reconfig.ErrMigrationEvidence
+		return nil, dmr.ErrMigrationEvidence
 	}
 	raw, _ := json.Marshal(origin)
-	var copy reconfig.MigrationOriginV3
+	var copy dmr.MigrationOriginV3
 	_ = json.Unmarshal(raw, &copy)
 	return &OriginalMigrationControlRulesV3{origin: copy}, nil
 }
@@ -30,18 +30,18 @@ func NewOriginalMigrationControlRulesV3(origin reconfig.MigrationOriginV3) (*Ori
 // reusing the same control committee and original evidence directory.
 func (r *OriginalMigrationControlRulesV3) originalContext(cfg NodeConfig) ([]byte, error) {
 	if r == nil || r.origin.Validate() != nil || cfg.Committee == nil || r.origin.ControlDomain != gbcSigningDomain(cfg) || r.origin.ControlFaults != uint64(cfg.Committee.Faults) || len(r.origin.ControlKeys) != len(cfg.Committee.MemberIDs) {
-		return nil, reconfig.ErrMigrationEvidence
+		return nil, dmr.ErrMigrationEvidence
 	}
 	for _, id := range cfg.Committee.MemberIDs {
 		if !bytes.Equal(r.origin.ControlKeys[id], cfg.Committee.PublicKeys[id]) {
-			return nil, reconfig.ErrMigrationEvidence
+			return nil, dmr.ErrMigrationEvidence
 		}
 	}
-	return reconfig.MigrationDigest("migration-origin/v3", r.origin), nil
+	return dmr.MigrationDigest("migration-origin/v3", r.origin), nil
 }
-func MigrationControlRecordFromEntryV3(entry Entry) reconfig.MigrationControlRecordV3 {
+func MigrationControlRecordFromEntryV3(entry Entry) dmr.MigrationControlRecordV3 {
 	domain := types.SigningDomain{DeploymentVersion: entry.DeploymentVersion, ConfigID: entry.CommitteeVersion, Epoch: entry.Epoch, Lane: entry.Lane}
-	record := reconfig.MigrationControlRecordV3{Height: entry.Height, View: entry.View, Domain: domain, Type: string(entry.Type), Payload: bytes.Clone(entry.Payload)}
+	record := dmr.MigrationControlRecordV3{Height: entry.Height, View: entry.View, Domain: domain, Type: string(entry.Type), Payload: bytes.Clone(entry.Payload)}
 	for _, att := range entry.Attestations {
 		record.Prepare = append(record.Prepare, types.DomainSignature{SignerID: att.SignerID, Domain: domain, Purpose: types.SigningPurposeGBCPrepare, Signature: bytes.Clone(att.Signature)})
 	}
@@ -54,16 +54,16 @@ func MigrationControlRecordFromEntryV3(entry Entry) reconfig.MigrationControlRec
 }
 func (r *OriginalMigrationControlRulesV3) ValidateMigrationControl(entry Entry, history []Entry) error {
 	if r == nil || entry.Type != EntryMigrationV3 {
-		return reconfig.ErrMigrationEvidence
+		return dmr.ErrMigrationEvidence
 	}
-	var prior []reconfig.MigrationControlRecordV3
+	var prior []dmr.MigrationControlRecordV3
 	for _, old := range history {
 		if old.Type != EntryMigrationV3 {
 			continue
 		}
 		prior = append(prior, MigrationControlRecordFromEntryV3(old))
 	}
-	return reconfig.ValidateMigrationControlProposalV3(r.origin, MigrationControlRecordFromEntryV3(entry), prior)
+	return dmr.ValidateMigrationControlProposalV3(r.origin, MigrationControlRecordFromEntryV3(entry), prior)
 }
 
 // MigrationControlRules validates actual migration proposal bodies before

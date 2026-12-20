@@ -3,7 +3,7 @@ package membership
 import (
 	"testing"
 
-	"evolvbft/evolvbft/consensus/reconfig"
+	"evolvbft/evolvbft/consensus/dmr"
 	"evolvbft/evolvbft/types"
 )
 
@@ -18,7 +18,7 @@ func TestInstallValidatorSetFromCertifiedPermitRequiresPermit(t *testing.T) {
 	}}
 
 	_, _, changed, err := manager.InstallValidatorSetFromCertifiedPermit(
-		target, transitions, reconfig.ClusterActivationRecord{}, nil, false,
+		target, transitions, dmr.ClusterActivationRecord{}, nil, false,
 	)
 	if err == nil {
 		t.Fatal("certified membership installation accepted a missing permit")

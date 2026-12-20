@@ -15,24 +15,24 @@ import (
 	"testing"
 	"time"
 
-	"evolvbft/evolvbft/consensus/hotstuff"
+	"evolvbft/evolvbft/consensus/mpa"
 )
 
 func signedSourceRequest(t *testing.T, ordinal uint64) []byte {
 	t.Helper()
 	key := ed25519.NewKeyFromSeed(bytes.Repeat([]byte{31}, ed25519.SeedSize))
-	open := hotstuff.ReferenceOpen{Subject: hotstuff.ReferenceSubject{Domain: 1, Group: 1, Device: 1, Generation: 1, Credential: 1},
+	open := mpa.ReferenceOpen{Subject: mpa.ReferenceSubject{Domain: 1, Group: 1, Device: 1, Generation: 1, Credential: 1},
 		Purpose: "payload", Payload: []byte("original-business-input"), Ordinal: ordinal,
 		Selector: bytes.Repeat([]byte{1}, 32), Root: bytes.Repeat([]byte{2}, 32), Deadline: 10}
-	open.PayloadDigest = hotstuff.ReferencePayloadDigest(open.Payload)
-	open.Challenge = hotstuff.ReferenceOpenChallenge(open)
-	entry := hotstuff.ReferenceEntry{Version: 1, Kind: "open", Open: &open}
-	message, err := hotstuff.ReferenceSigningBytes(entry)
+	open.PayloadDigest = mpa.ReferencePayloadDigest(open.Payload)
+	open.Challenge = mpa.ReferenceOpenChallenge(open)
+	entry := mpa.ReferenceEntry{Version: 1, Kind: "open", Open: &open}
+	message, err := mpa.ReferenceSigningBytes(entry)
 	if err != nil {
 		t.Fatal(err)
 	}
 	entry.Signature = ed25519.Sign(key, message)
-	raw, err := hotstuff.EncodeReferenceEntry(entry)
+	raw, err := mpa.EncodeReferenceEntry(entry)
 	if err != nil {
 		t.Fatal(err)
 	}

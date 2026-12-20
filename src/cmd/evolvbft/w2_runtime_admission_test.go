@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"evolvbft/evolvbft/adaptive"
+	"evolvbft/evolvbft/consensus/dmr"
 	"evolvbft/evolvbft/consensus/gbc"
-	"evolvbft/evolvbft/consensus/reconfig"
+	"evolvbft/evolvbft/sea"
 	"evolvbft/evolvbft/types"
 )
 
@@ -40,8 +40,8 @@ func (s *w2RuntimeToggleStore) Save(state gbc.NodeState) error {
 
 type w2RuntimeAdmissionFixture struct {
 	validator      runtimeActivationAuthorityStateValidator
-	request        reconfig.ActivationRequest
-	budget         reconfig.CertifiedFaultBudget
+	request        dmr.ActivationRequest
+	budget         dmr.CertifiedFaultBudget
 	retirements    []types.IdentityRetirementCertificate
 	authorityState []byte
 	store          *w2RuntimeToggleStore
@@ -74,12 +74,12 @@ func w2RuntimeAdmissionFixtureForTest(t *testing.T) w2RuntimeAdmissionFixture {
 	node.Start()
 	t.Cleanup(node.Stop)
 
-	transition := reconfig.Transition{
+	transition := dmr.Transition{
 		Version: newConfigID, OldConfigID: oldConfigID, NewConfigID: newConfigID,
 		OldMembers: append([]uint64(nil), oldMembers...), NewMembers: append([]uint64(nil), newMembers...),
 	}
-	transitionDigest := reconfig.CanonicalTransitionDigest(transition)
-	payload, err := json.Marshal(reconfig.MembershipTransitionPayload{
+	transitionDigest := dmr.CanonicalTransitionDigest(transition)
+	payload, err := json.Marshal(dmr.MembershipTransitionPayload{
 		Protocol:                 "evolvbft/gbc-membership-transition/v2",
 		CommittedBlockHash:       bytesForW2Runtime(0x11),
 		ActivationRank:           1,
@@ -103,7 +103,7 @@ func w2RuntimeAdmissionFixtureForTest(t *testing.T) w2RuntimeAdmissionFixture {
 	if err != nil {
 		t.Fatalf("read runtime GBC prefix: %v", err)
 	}
-	evidence := reconfig.CertifiedGBCPrefixEvidence{
+	evidence := dmr.CertifiedGBCPrefixEvidence{
 		Version:               1,
 		DeploymentVersion:     deploymentVersion,
 		OldConfigID:           oldConfigID,
@@ -120,11 +120,11 @@ func w2RuntimeAdmissionFixtureForTest(t *testing.T) w2RuntimeAdmissionFixture {
 	authorityPrivate := ed25519.NewKeyFromSeed(authoritySeed[:])
 	authorityPublic := authorityPrivate.Public().(ed25519.PublicKey)
 	rootDigest := sha256.Sum256([]byte("W2 runtime deployment root"))
-	ledger, err := adaptive.NewDeploymentFaultLedger([]adaptive.PipelineIdentityRecord{{
+	ledger, err := sea.NewDeploymentFaultLedger([]sea.PipelineIdentityRecord{{
 		InstanceID: 0,
 		Members:    append([]uint64(nil), oldMembers...),
-		Budget:     adaptive.CertifiedFaultBudget{Value: 1, Version: oldConfigID, ProvenByzantine: []uint64{1}},
-	}}, 1, []uint64{100}, 0, 0, adaptive.DeploymentFaultAuthority{
+		Budget:     sea.CertifiedFaultBudget{Value: 1, Version: oldConfigID, ProvenByzantine: []uint64{1}},
+	}}, 1, []uint64{100}, 0, 0, sea.DeploymentFaultAuthority{
 		DeploymentVersion: deploymentVersion,
 		ConfigVersion:     oldConfigID,
 		IssuerKeyID:       "w2-runtime-authority",
@@ -134,7 +134,7 @@ func w2RuntimeAdmissionFixtureForTest(t *testing.T) w2RuntimeAdmissionFixture {
 	if err != nil {
 		t.Fatalf("construct runtime deployment ledger: %v", err)
 	}
-	ledgerAuthority, err := adaptive.NewDeploymentFaultLedgerAuthority(ledger)
+	ledgerAuthority, err := sea.NewDeploymentFaultLedgerAuthority(ledger)
 	if err != nil {
 		t.Fatalf("construct runtime ledger authority: %v", err)
 	}
@@ -143,7 +143,7 @@ func w2RuntimeAdmissionFixtureForTest(t *testing.T) w2RuntimeAdmissionFixture {
 		validators[id] = &types.Validator{ID: id, Power: 1, IsActive: true}
 	}
 	targetSet := types.NewValidatorSet(newConfigID, validators)
-	request := reconfig.ActivationRequest{
+	request := dmr.ActivationRequest{
 		CommittedBlockHash: bytesForW2Runtime(0x44),
 		ActivationRank:     1,
 		ActivationHeight:   1,

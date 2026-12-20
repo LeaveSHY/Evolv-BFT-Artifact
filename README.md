@@ -4,9 +4,9 @@
 
 As agents join or leave a collaboration, mobile Byzantine adversaries can shift their attacks from one agent to another. **Evolv-BFT** is a self-evolving Byzantine fault-tolerant (BFT) protocol for multi-agent collaboration.
 
-- Its **[Multi-Pipeline Agreement (MPA)](src/evolvbft/consensus/hotstuff/)** architecture runs concurrent pipelines under a global order, providing a high-performance foundation and a rich adaptation space for self-evolution.
-- Its **[Dynamic Membership Reconfiguration (DMR)](src/evolvbft/consensus/reconfig/)** mechanism embeds seamless handover into pipelines to sustain consensus during membership changes.
-- Its **[Self-Evolving Adaptation (SEA)](src/evolvbft/adaptive/)** algorithm adjusts runtime settings from authenticated observations, enabling Evolv-BFT to adapt to evolving mobile Byzantine adversaries and dynamic environments.
+- Its **[Multi-Pipeline Agreement (MPA)](src/evolvbft/consensus/mpa/)** architecture runs concurrent pipelines under a global order, providing a high-performance foundation and a rich adaptation space for self-evolution.
+- Its **[Dynamic Membership Reconfiguration (DMR)](src/evolvbft/consensus/dmr/)** mechanism embeds seamless handover into pipelines to sustain consensus during membership changes.
+- Its **[Self-Evolving Adaptation (SEA)](src/evolvbft/sea/)** algorithm adjusts runtime settings from authenticated observations, enabling Evolv-BFT to adapt to evolving mobile Byzantine adversaries and dynamic environments.
 
 ## Run the prototype
 
@@ -18,7 +18,7 @@ cd Evolv-BFT-Artifact
 python3 deploy/check_prototype.py
 ```
 
-The [quick start](deploy/check_prototype.py) runs six protocol checks, builds the Go prototype and starts a local cluster with four validators, two pipelines and fixed membership. The first build may download Go modules.
+The [quick start](deploy/check_prototype.py) runs seven protocol checks, builds the Go prototype and starts a local cluster with four validators, two pipelines and fixed membership. The first build may download Go modules.
 
 **✅ Expected confirmation**
 
@@ -57,11 +57,11 @@ Run `python3 deploy/run_local_cluster.py` for the cluster alone. It uses determi
 
 ## Build and test
 
-| Mechanism | Go implementation | What the six quick-start tests check |
+| Mechanism | Go implementation | What the seven quick-start tests check |
 | --- | --- | --- |
-| **MPA** | [Global ordering](src/evolvbft/consensus/hotstuff/orderer.go#L560) | With five pipelines, height 3 on pipeline 2 maps to [rank 17](src/evolvbft/types/rank_authority_test.go#L8). Invalid coordinates and mismatched ranks are rejected. |
-| **DMR** | [Successor installation](src/evolvbft/consensus/reconfig/coordinator.go#L1059) and [recovery](src/evolvbft/consensus/reconfig/coordinator.go#L1877) | Recovery installs the [same successor on every pipeline](src/evolvbft/consensus/reconfig/coordinator_test.go#L835) and [keeps voting disabled](src/evolvbft/consensus/reconfig/coordinator_test.go#L795) until reconciliation completes. |
-| **SEA** | [Policy controller](src/evolvbft/adaptive/controller.go#L289) and [membership checks](src/evolvbft/adaptive/safety.go#L157) | Reloading a policy reproduces [its score of 0.25 and each feature contribution](src/evolvbft/adaptive/additive_policy_v1_test.go#L19). The controller [raises a proposed committee size of 3 to 4](src/evolvbft/adaptive/controller_test.go#L117). Trust estimates [cannot lower the certified fault bound](src/evolvbft/adaptive/safety_hardening_test.go#L9). |
+| **MPA** | [Global ordering](src/evolvbft/consensus/mpa/orderer.go#L560) | [Rank validation](src/evolvbft/types/rank_authority_test.go#L8) rejects invalid coordinates. Blocks arriving in the order 3, 2, 4, 5 are [delivered in the order 2, 3, 4, 5](src/evolvbft/consensus/mpa/orderer_test.go#L10). |
+| **DMR** | [Successor installation](src/evolvbft/consensus/dmr/coordinator.go#L1052) and [recovery](src/evolvbft/consensus/dmr/coordinator.go#L1877) | Recovery installs the [same successor on every pipeline](src/evolvbft/consensus/dmr/coordinator_test.go#L835) and [keeps voting disabled](src/evolvbft/consensus/dmr/coordinator_test.go#L795) until reconciliation completes. |
+| **SEA** | [Policy controller](src/evolvbft/sea/controller.go#L289) and [membership checks](src/evolvbft/sea/safety.go#L157) | Reloading a policy reproduces [its score of 0.25 and each feature contribution](src/evolvbft/sea/additive_policy_v1_test.go#L19). The controller [raises a proposed committee size of 3 to 4](src/evolvbft/sea/controller_test.go#L117). Trust estimates [cannot lower the certified fault bound](src/evolvbft/sea/safety_hardening_test.go#L9). |
 
 Build the node and run the short Go test suite from the repository root.
 
@@ -99,7 +99,7 @@ The code calls a pipeline an `instance` or `lane`. With $K$ pipelines, a block a
 | Paper notation | Meaning | Implementation |
 | --- | --- | --- |
 | $K$, $j$, $h$ | Pipeline count, zero-based pipeline index and local height | [`ExpectedGlobalRank`](src/evolvbft/types/rank_authority.go#L18) takes the arguments in the order $h, j, K$. |
-| $r$ | Global rank | [`SubmitCommitted`](src/evolvbft/consensus/hotstuff/orderer.go#L560) validates coordinates. [`NextDelivery`](src/evolvbft/consensus/hotstuff/orderer.go#L639) delivers blocks in order. |
+| $r$ | Global rank | [`SubmitCommitted`](src/evolvbft/consensus/mpa/orderer.go#L560) validates coordinates. [`NextDelivery`](src/evolvbft/consensus/mpa/orderer.go#L639) delivers blocks in order. |
 | $n_e$, $f_e$, $q_e = n_e - f_e$ | Validator count, fault bound and quorum in configuration $e$ | [`NewValidatorSet`](src/evolvbft/types/types.go#L1046) requires more than two thirds of the active voting power. In the demo, four equal-weight validators and a fault bound of one give a quorum of three. |
 
 <details>
@@ -109,11 +109,11 @@ At adaptation interval $t$, the paper uses $S_t$ for a projection of the protoco
 
 | Paper notation | Meaning | Where to look |
 | --- | --- | --- |
-| $\kappa_t$, $\mathcal V_t$, $\mathcal L_t$ | Configuration, validators and authorized primaries at interval $t$ | [`InstalledConfiguration`](src/evolvbft/consensus/reconfig/activation.go#L468) records the membership. The [consensus engine](src/evolvbft/consensus/hotstuff/engine.go#L3589) resolves eligible primaries. |
-| $H_t$, $R_t$ | Executed prefix and receipts | [`InspectOwnPrefix`](src/evolvbft/consensus/hotstuff/own_prefix.go#L45) checks [executor](src/evolvbft/consensus/hotstuff/executor_store.go#L391) and [application](src/evolvbft/consensus/hotstuff/executor_store.go#L110) receipts against ordered positions. |
-| $Q_t$ | Requests and outstanding service obligations | The [transaction queue](src/evolvbft/consensus/mempool/mempool.go#L44) holds pending inputs. [Batch results](src/evolvbft/consensus/hotstuff/batch_completion.go#L97) record request identities and outcomes. |
-| $\nu_t$, $z_t$ | Policy version and scores after exploration | [`Explain`](src/evolvbft/adaptive/additive_policy_v1.go#L82) computes feature contributions and the base score. [`MapPositiveParameterV1`](src/evolvbft/adaptive/additive_policy_v1.go#L188) takes a score after exploration. |
-| $o_t$, $u_t$, $a$ | Observation, raw suggestion and governed action | [`Controller.Tick`](src/evolvbft/adaptive/controller.go#L289) applies governance and guardrails, then runs [membership checks](src/evolvbft/adaptive/safety.go#L157) when configured. The [effects journal](src/evolvbft/adaptive/effects_v1.go#L280) records the raw and checked actions separately. |
+| $\kappa_t$, $\mathcal V_t$, $\mathcal L_t$ | Configuration, validators and authorized primaries at interval $t$ | [`InstalledConfiguration`](src/evolvbft/consensus/dmr/activation.go#L469) records the membership. The [MPA engine](src/evolvbft/consensus/mpa/engine.go#L3591) resolves eligible primaries. |
+| $H_t$, $R_t$ | Executed prefix and receipts | [`InspectOwnPrefix`](src/evolvbft/consensus/mpa/own_prefix.go#L45) checks [executor](src/evolvbft/consensus/mpa/executor_store.go#L391) and [application](src/evolvbft/consensus/mpa/executor_store.go#L110) receipts against ordered positions. |
+| $Q_t$ | Requests and outstanding service obligations | The [transaction queue](src/evolvbft/consensus/mempool/mempool.go#L44) holds pending inputs. [Batch results](src/evolvbft/consensus/mpa/batch_completion.go#L97) record request identities and outcomes. |
+| $\nu_t$, $z_t$ | Policy version and scores after exploration | [`Explain`](src/evolvbft/sea/additive_policy_v1.go#L82) computes feature contributions and the base score. [`MapPositiveParameterV1`](src/evolvbft/sea/additive_policy_v1.go#L188) takes a score after exploration. |
+| $o_t$, $u_t$, $a$ | Observation, raw suggestion and governed action | [`Controller.Tick`](src/evolvbft/sea/controller.go#L289) applies governance and guardrails, then runs [membership checks](src/evolvbft/sea/safety.go#L157) when configured. The [effects journal](src/evolvbft/sea/effects_v1.go#L280) records the raw and checked actions separately. |
 
 </details>
 
@@ -123,9 +123,9 @@ At adaptation interval $t$, the paper uses $S_t$ for a projection of the protoco
 | --- | --- |
 | [`src/cmd/evolvbft/`](src/cmd/evolvbft/) | Node startup, transaction submission and runtime integration |
 | [`src/cmd/evolvbft-genesis/`](src/cmd/evolvbft-genesis/) | Initial membership, identities and pipeline configuration |
-| [`src/evolvbft/consensus/hotstuff/`](src/evolvbft/consensus/hotstuff/) | MPA proposals, voting, global ordering and execution receipts |
-| [`src/evolvbft/consensus/reconfig/`](src/evolvbft/consensus/reconfig/) | DMR handover, configuration activation and recovery |
-| [`src/evolvbft/adaptive/`](src/evolvbft/adaptive/) | SEA observations, policy decisions, safety checks and feedback |
+| [`src/evolvbft/consensus/mpa/`](src/evolvbft/consensus/mpa/) | MPA proposals, voting, global ordering and execution receipts |
+| [`src/evolvbft/consensus/dmr/`](src/evolvbft/consensus/dmr/) | DMR handover, configuration activation and recovery |
+| [`src/evolvbft/sea/`](src/evolvbft/sea/) | SEA observations, policy decisions, safety checks and feedback |
 | [`src/evolvbft/benchmark/`](src/evolvbft/benchmark/) | [Optional local performance tools](src/evolvbft/benchmark/README.md) |
 | [`src/evolvbft/integration/`](src/evolvbft/integration/) | Control-plane scenarios and in-process tests |
 | [`deploy/`](deploy/) | Prototype checks, cluster runner and configuration generator |

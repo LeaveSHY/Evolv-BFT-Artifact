@@ -7,8 +7,8 @@ import (
 	"sync"
 	"time"
 
-	"evolvbft/evolvbft/adaptive"
 	"evolvbft/evolvbft/consensus/gbc"
+	"evolvbft/evolvbft/sea"
 	"evolvbft/evolvbft/trust"
 )
 
@@ -22,7 +22,7 @@ type Pipeline struct {
 	orderer   *gbc.Orderer
 	trust     *trust.CombinedEstimator
 	instances []InstanceHandle
-	safety    adaptive.SafetyFilter
+	safety    sea.SafetyFilter
 	logger    *log.Logger
 
 	// Epoch tracking
@@ -31,7 +31,7 @@ type Pipeline struct {
 
 	// Versioned adaptive config with reversible rollback.
 	// Lazily seeded from the instance set on first commit.
-	versionChain *adaptive.VersionChain
+	versionChain *sea.VersionChain
 
 	// Callbacks
 	onReconfigDecision func(instanceID uint64, evict []uint64, admit []uint64)
@@ -77,7 +77,7 @@ type InstanceHandle struct {
 	// CertifiedBudget is the installed identity-aware fault budget.  The
 	// initial value is a genesis-certified input; subsequent trust-only
 	// evictions never reduce it.
-	CertifiedBudget    adaptive.CertifiedFaultBudget
+	CertifiedBudget    sea.CertifiedFaultBudget
 	CertifiedBudgetSet bool
 }
 
@@ -115,12 +115,12 @@ type ReconfigPayload struct {
 // ConfigVersionPayload is the JSON payload for EntryConfigVersion entries.
 // It records one node in the append-only configuration chain.
 type ConfigVersionPayload struct {
-	Epoch       uint64                 `json:"epoch"`
-	VersionID   uint64                 `json:"version_id"`
-	ParentID    uint64                 `json:"parent_id"`
-	Params      adaptive.ConfigParams  `json:"params"`
-	PhiAtCommit int                    `json:"phi_at_commit"`
-	Status      adaptive.VersionStatus `json:"status"`
+	Epoch       uint64            `json:"epoch"`
+	VersionID   uint64            `json:"version_id"`
+	ParentID    uint64            `json:"parent_id"`
+	Params      sea.ConfigParams  `json:"params"`
+	PhiAtCommit int               `json:"phi_at_commit"`
+	Status      sea.VersionStatus `json:"status"`
 }
 
 // NewPipeline creates the integration pipeline.
@@ -131,7 +131,7 @@ func NewPipeline(config PipelineConfig, gbcLog *gbc.Log, trustEstimator *trust.C
 		config:     config,
 		epochStats: make(map[uint64]*EpochStats),
 		logger:     log.Default(),
-		safety: adaptive.SafetyFilter{
+		safety: sea.SafetyFilter{
 			DeltaS:                 config.SafetyMarginDelta,
 			GlobalBudgetMin:        4 + config.SafetyMarginDelta,
 			RequireCertifiedBudget: true,
@@ -157,7 +157,7 @@ func (p *Pipeline) SetInstances(instances []InstanceHandle) {
 		if budget < 1 {
 			budget = 1
 		}
-		p.instances[i].CertifiedBudget = adaptive.CertifiedFaultBudget{Value: budget}
+		p.instances[i].CertifiedBudget = sea.CertifiedFaultBudget{Value: budget}
 		p.instances[i].CertifiedBudgetSet = true
 	}
 }
@@ -237,7 +237,7 @@ func (p *Pipeline) ProcessEpoch(epoch uint64, agentMetrics map[uint64]trust.Epoc
 		for _, candidate := range candidates {
 			if containsAgent(inst.Agents, candidate) {
 				// Use SafetyFilter with δ_s margin
-				state := adaptive.InstanceState{
+				state := sea.InstanceState{
 					InstanceID:           inst.InstanceID,
 					ValidatorCount:       inst.ValidatorCount,
 					PendingEvicts:        len(evictions) + 1,
@@ -255,13 +255,13 @@ func (p *Pipeline) ProcessEpoch(epoch uint64, agentMetrics map[uint64]trust.Epoc
 
 		// Cross-instance coupled constraint check
 		if len(evictions) > 0 {
-			allStates := make([]adaptive.InstanceState, 0, len(p.instances))
+			allStates := make([]sea.InstanceState, 0, len(p.instances))
 			for j := range p.instances {
 				evict := 0
 				if j == i {
 					evict = len(evictions)
 				}
-				allStates = append(allStates, adaptive.InstanceState{
+				allStates = append(allStates, sea.InstanceState{
 					InstanceID:           p.instances[j].InstanceID,
 					ValidatorCount:       p.instances[j].ValidatorCount,
 					PendingEvicts:        evict,
@@ -277,19 +277,19 @@ func (p *Pipeline) ProcessEpoch(epoch uint64, agentMetrics map[uint64]trust.Epoc
 
 		if len(evictions) > 0 {
 			successorAgents := removeAgents(inst.Agents, evictions)
-			nextBudget, budgetErr := adaptive.UpdateCertifiedFaultBudget(
+			nextBudget, budgetErr := sea.UpdateCertifiedFaultBudget(
 				inst.CertifiedBudget,
 				inst.Agents,
 				successorAgents,
-				adaptive.RetirementEvidence{},
+				sea.RetirementEvidence{},
 			)
 			if budgetErr == nil {
-				budgetErr = adaptive.ValidateCertifiedBudgetTransition(
+				budgetErr = sea.ValidateCertifiedBudgetTransition(
 					inst.CertifiedBudget,
 					inst.Agents,
 					successorAgents,
 					nextBudget,
-					adaptive.RetirementEvidence{},
+					sea.RetirementEvidence{},
 				)
 			}
 			if budgetErr != nil || !inst.CertifiedBudgetSet || len(successorAgents) < 3*nextBudget.Value+1+p.config.SafetyMarginDelta {
@@ -350,7 +350,7 @@ func (p *Pipeline) ProcessEpoch(epoch uint64, agentMetrics map[uint64]trust.Epoc
 			ParentID:    parent.VersionID,
 			Params:      params,
 			PhiAtCommit: phi,
-			Status:      adaptive.StatusCommitted,
+			Status:      sea.StatusCommitted,
 		})
 		if err := p.publishToGBC(gbc.EntryConfigVersion, payload); err != nil {
 			// GBC publish failed — do NOT append the version locally.
@@ -397,7 +397,7 @@ func (p *Pipeline) ensureVersionChainLocked() {
 	if p.versionChain != nil {
 		return
 	}
-	p.versionChain = adaptive.NewVersionChain(
+	p.versionChain = sea.NewVersionChain(
 		p.currentConfigParamsLocked(),
 		p.computePhiLocked(),
 		int(p.gbcLog.Height()),
@@ -407,10 +407,10 @@ func (p *Pipeline) ensureVersionChainLocked() {
 // currentConfigParamsLocked snapshots the effective configuration parameters.
 // Caller holds p.mu. ValidatorCount/FaultBound summarize the instance set so a
 // restored ancestor pins the quorum invariant n >= 3f+1+delta_s.
-func (p *Pipeline) currentConfigParamsLocked() adaptive.ConfigParams {
+func (p *Pipeline) currentConfigParamsLocked() sea.ConfigParams {
 	totalValidators := 0
 	totalFaults := 0
-	snapshot := make([]adaptive.InstanceConfig, 0, len(p.instances))
+	snapshot := make([]sea.InstanceConfig, 0, len(p.instances))
 	for i := range p.instances {
 		totalValidators += p.instances[i].ValidatorCount
 		faultBound := p.instances[i].FaultTolerance
@@ -418,13 +418,13 @@ func (p *Pipeline) currentConfigParamsLocked() adaptive.ConfigParams {
 			faultBound = p.instances[i].CertifiedBudget.Value
 		}
 		totalFaults += faultBound
-		snapshot = append(snapshot, adaptive.InstanceConfig{
+		snapshot = append(snapshot, sea.InstanceConfig{
 			InstanceID:     p.instances[i].InstanceID,
 			ValidatorCount: p.instances[i].ValidatorCount,
 			FaultBound:     faultBound,
 		})
 	}
-	return adaptive.ConfigParams{
+	return sea.ConfigParams{
 		ValidatorCount: totalValidators,
 		FaultBound:     totalFaults,
 		InstanceCount:  len(p.instances),
@@ -433,14 +433,14 @@ func (p *Pipeline) currentConfigParamsLocked() adaptive.ConfigParams {
 }
 
 // computePhiLocked evaluates the joint safety invariant Phi over the live
-// instance set and GBC via adaptive.ComputePhi. Caller holds
+// instance set and GBC via sea.ComputePhi. Caller holds
 // p.mu. Production uses only the fault bound carried by the installed GBC
 // committee certificate. A count-derived estimate is retained solely for an
 // explicitly enabled local/simulation fallback and is never authority-bearing.
 func (p *Pipeline) computePhiLocked() int {
-	states := make([]adaptive.InstanceState, 0, len(p.instances))
+	states := make([]sea.InstanceState, 0, len(p.instances))
 	for i := range p.instances {
-		states = append(states, adaptive.InstanceState{
+		states = append(states, sea.InstanceState{
 			InstanceID:           p.instances[i].InstanceID,
 			ValidatorCount:       p.instances[i].ValidatorCount,
 			FaultsEstimate:       p.instances[i].FaultTolerance,
@@ -457,7 +457,7 @@ func (p *Pipeline) computePhiLocked() int {
 		}
 		gbcFaults = (gbcMembers - 1) / 3 // explicit test/simulation estimate
 	}
-	return adaptive.ComputePhi(states, gbcMembers, gbcFaults)
+	return sea.ComputePhi(states, gbcMembers, gbcFaults)
 }
 
 // EvaluateAndRollback evaluates the configured rollback triggers.
@@ -471,14 +471,14 @@ func (p *Pipeline) computePhiLocked() int {
 // Returns (true, target, nil) when a rollback is committed, (false, zero, nil)
 // when no trigger fires or no safe ancestor exists, and a non-nil error only on
 // a GBC publish failure during an attempted rollback.
-func (p *Pipeline) EvaluateAndRollback(epoch uint64, observed adaptive.ObservedSafety) (bool, adaptive.ConfigVersion, error) {
+func (p *Pipeline) EvaluateAndRollback(epoch uint64, observed sea.ObservedSafety) (bool, sea.ConfigVersion, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
 	p.ensureVersionChainLocked()
-	target, ok := adaptive.EvaluateRollback(p.versionChain, observed, p.safety.DeltaS)
+	target, ok := sea.EvaluateRollback(p.versionChain, observed, p.safety.DeltaS)
 	if !ok {
-		return false, adaptive.ConfigVersion{}, nil
+		return false, sea.ConfigVersion{}, nil
 	}
 
 	parent := p.versionChain.Latest()
@@ -488,12 +488,12 @@ func (p *Pipeline) EvaluateAndRollback(epoch uint64, observed adaptive.ObservedS
 		ParentID:    parent.VersionID,
 		Params:      target.Params,
 		PhiAtCommit: target.PhiAtCommit,
-		Status:      adaptive.StatusRolledBack,
+		Status:      sea.StatusRolledBack,
 	})
 	if err := p.publishToGBC(gbc.EntryConfigVersion, payload); err != nil {
 		// Publish failed — do NOT apply rollback. Effective config is unchanged.
 		p.logger.Printf("WARN: GBC publish failed for rollback epoch %d: %v", epoch, err)
-		return false, adaptive.ConfigVersion{}, err
+		return false, sea.ConfigVersion{}, err
 	}
 
 	applied := p.versionChain.AppendRollback(target, int(p.gbcLog.Height()))
@@ -506,8 +506,8 @@ func (p *Pipeline) EvaluateAndRollback(epoch uint64, observed adaptive.ObservedS
 // restoreInstancesLocked applies a version's per-instance snapshot back onto the
 // live instance set, pinning each instance quorum invariant n_v >= 3f_v+1+delta_s.
 // Caller holds p.mu. Instances absent from the snapshot are left unchanged.
-func (p *Pipeline) restoreInstancesLocked(params adaptive.ConfigParams) {
-	byID := make(map[uint64]adaptive.InstanceConfig, len(params.Instances))
+func (p *Pipeline) restoreInstancesLocked(params sea.ConfigParams) {
+	byID := make(map[uint64]sea.InstanceConfig, len(params.Instances))
 	for _, ic := range params.Instances {
 		byID[ic.InstanceID] = ic
 	}
@@ -521,7 +521,7 @@ func (p *Pipeline) restoreInstancesLocked(params adaptive.ConfigParams) {
 
 // VersionChainSnapshot returns a copy of the current configuration version
 // lineage for inspection and testing. Returns nil if no version is recorded.
-func (p *Pipeline) VersionChainSnapshot() []adaptive.ConfigVersion {
+func (p *Pipeline) VersionChainSnapshot() []sea.ConfigVersion {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
 	if p.versionChain == nil {

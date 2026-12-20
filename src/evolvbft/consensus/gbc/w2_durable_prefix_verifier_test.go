@@ -6,7 +6,7 @@ import (
 	"errors"
 	"testing"
 
-	"evolvbft/evolvbft/consensus/reconfig"
+	"evolvbft/evolvbft/consensus/dmr"
 	"evolvbft/evolvbft/types"
 )
 
@@ -20,7 +20,7 @@ func (w2FailingNodeStateStore) Save(NodeState) error {
 	return errors.New("injected durable GBC state save failure")
 }
 
-func w2DurablePrefixFixture(t *testing.T) (*Node, *MemoryNodeStateStore, reconfig.CertifiedGBCPrefixEvidence, types.IdentityRetirementCertificate) {
+func w2DurablePrefixFixture(t *testing.T) (*Node, *MemoryNodeStateStore, dmr.CertifiedGBCPrefixEvidence, types.IdentityRetirementCertificate) {
 	t.Helper()
 	committee, err := NewGenesisCommitteeConfig([]uint64{1, 2, 3, 4}, 1)
 	if err != nil {
@@ -40,11 +40,11 @@ func w2DurablePrefixFixture(t *testing.T) (*Node, *MemoryNodeStateStore, reconfi
 	if err != nil {
 		t.Fatalf("construct GBC node: %v", err)
 	}
-	transitionDigest := reconfig.CanonicalTransitionDigest(reconfig.Transition{
+	transitionDigest := dmr.CanonicalTransitionDigest(dmr.Transition{
 		Version: 2, OldConfigID: 1, NewConfigID: 2,
 		OldMembers: []uint64{1, 2, 3, 4}, NewMembers: []uint64{2, 3, 4},
 	})
-	membershipPayload, err := json.Marshal(reconfig.MembershipTransitionPayload{
+	membershipPayload, err := json.Marshal(dmr.MembershipTransitionPayload{
 		Protocol:                 "evolvbft/gbc-membership-transition/v2",
 		CommittedBlockHash:       bytes.Repeat([]byte{0x11}, 32),
 		ActivationRank:           1,
@@ -96,7 +96,7 @@ func w2DurablePrefixFixture(t *testing.T) (*Node, *MemoryNodeStateStore, reconfi
 	if err != nil {
 		t.Fatalf("build commit certificate: %v", err)
 	}
-	evidence := reconfig.CertifiedGBCPrefixEvidence{
+	evidence := dmr.CertifiedGBCPrefixEvidence{
 		Version:               1,
 		DeploymentVersion:     1,
 		OldConfigID:           1,
@@ -129,7 +129,7 @@ func TestW2DurablePrefixVerifierAcceptsFreshCommittedPrefix(t *testing.T) {
 
 func TestW2DurablePrefixVerifierDerivesFreshTransitionEvidence(t *testing.T) {
 	node, _, _, retirement := w2DurablePrefixFixture(t)
-	transition := reconfig.Transition{
+	transition := dmr.Transition{
 		Version:     2,
 		OldConfigID: 1,
 		NewConfigID: 2,
@@ -149,12 +149,12 @@ func TestW2DurablePrefixVerifierRejectsStaleOrSubstitutedEvidence(t *testing.T) 
 	node, _, evidence, retirement := w2DurablePrefixFixture(t)
 	cases := []struct {
 		name   string
-		mutate func(*reconfig.CertifiedGBCPrefixEvidence)
+		mutate func(*dmr.CertifiedGBCPrefixEvidence)
 	}{
-		{name: "prefix-digest", mutate: func(e *reconfig.CertifiedGBCPrefixEvidence) { e.PrefixDigest[0] ^= 0xff }},
-		{name: "retirement-entry", mutate: func(e *reconfig.CertifiedGBCPrefixEvidence) { e.RetirementEntryDigest[0] ^= 0xff }},
-		{name: "committee-domain", mutate: func(e *reconfig.CertifiedGBCPrefixEvidence) { e.CommitteeDomain.Epoch++ }},
-		{name: "transition", mutate: func(e *reconfig.CertifiedGBCPrefixEvidence) { e.TransitionDigest[0] ^= 0xff }},
+		{name: "prefix-digest", mutate: func(e *dmr.CertifiedGBCPrefixEvidence) { e.PrefixDigest[0] ^= 0xff }},
+		{name: "retirement-entry", mutate: func(e *dmr.CertifiedGBCPrefixEvidence) { e.RetirementEntryDigest[0] ^= 0xff }},
+		{name: "committee-domain", mutate: func(e *dmr.CertifiedGBCPrefixEvidence) { e.CommitteeDomain.Epoch++ }},
+		{name: "transition", mutate: func(e *dmr.CertifiedGBCPrefixEvidence) { e.TransitionDigest[0] ^= 0xff }},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

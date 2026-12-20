@@ -35,7 +35,7 @@ func (p CommittedPrefix) Validate() error {
 
 // GetCommittedPrefix returns only the final frame of the reconstructed
 // committed WAL prefix for domain.  It is used by startup reconciliation to
-// compare the lane prefix with HotStuff safety and the global orderer.
+// compare the lane prefix with MPA safety and the global orderer.
 func (sm *StorageManager) GetCommittedPrefix(domain types.SigningDomain) (CommittedPrefix, error) {
 	if sm == nil {
 		return CommittedPrefix{}, errors.New("storage: nil storage manager")

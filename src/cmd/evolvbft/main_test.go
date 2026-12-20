@@ -20,14 +20,14 @@ import (
 	"github.com/libp2p/go-libp2p/core/peer"
 	"go.dedis.ch/kyber/v3/suites"
 
-	"evolvbft/evolvbft/adaptive"
 	"evolvbft/evolvbft/bootstrap"
 	"evolvbft/evolvbft/consensus/gbc"
-	"evolvbft/evolvbft/consensus/hotstuff"
 	"evolvbft/evolvbft/consensus/mempool"
+	"evolvbft/evolvbft/consensus/mpa"
 	"evolvbft/evolvbft/crypto"
 	"evolvbft/evolvbft/hydra"
 	"evolvbft/evolvbft/membership"
+	"evolvbft/evolvbft/sea"
 	"evolvbft/evolvbft/storage"
 	"evolvbft/evolvbft/types"
 )
@@ -77,7 +77,7 @@ func TestDurableSafetyPathRejectsSymlinkEscape(t *testing.T) {
 func TestGBCReadViewReturnsLatestCheckpointFromStore(t *testing.T) {
 	log := gbc.NewLog()
 	block := types.NewBlock(7, nil, []byte("read-path"), 6, 8, 0, 0, nil, nil)
-	out := hotstuff.InstanceOutput{
+	out := mpa.InstanceOutput{
 		InstanceID:  5,
 		LocalHeight: block.Height,
 		Rank:        21,
@@ -113,7 +113,7 @@ func TestGBCReadViewReturnsNotFoundWithoutStore(t *testing.T) {
 func TestPublishOrderedCheckpoint_AppendsCommittedCheckpointToGBC(t *testing.T) {
 	log := gbc.NewLog()
 	block := types.NewBlock(3, nil, []byte("checkpoint"), 2, 4, 0, 0, nil, nil)
-	out := hotstuff.InstanceOutput{
+	out := mpa.InstanceOutput{
 		InstanceID:  1,
 		LocalHeight: block.Height,
 		Rank:        17,
@@ -159,7 +159,7 @@ func TestPublishOrderedCheckpoint_AppendsCommittedCheckpointToGBC(t *testing.T) 
 }
 
 func TestPublishOrderedCheckpoint_SkipsNilAndMissingBlocks(t *testing.T) {
-	cases := []hotstuff.InstanceOutput{
+	cases := []mpa.InstanceOutput{
 		{IsNil: true, Rank: 9},
 		{Block: nil, Rank: 10},
 	}
@@ -177,7 +177,7 @@ func TestPublishOrderedCheckpoint_SkipsNilAndMissingBlocks(t *testing.T) {
 func TestPublishOrderedCheckpoint_DeduplicatesReplayedOutput(t *testing.T) {
 	log := gbc.NewLog()
 	block := types.NewBlock(4, nil, []byte("replay"), 3, 5, 0, 0, nil, nil)
-	out := hotstuff.InstanceOutput{
+	out := mpa.InstanceOutput{
 		InstanceID:  2,
 		LocalHeight: block.Height,
 		Rank:        18,
@@ -206,7 +206,7 @@ func TestPublishOrderedCheckpoint_DeduplicatesReplayedOutput(t *testing.T) {
 func TestPublishOrderedCheckpoint_WritesLatestCheckpointForInjectedStore(t *testing.T) {
 	log := gbc.NewLog()
 	block := types.NewBlock(5, nil, []byte("wired"), 4, 6, 0, 0, nil, nil)
-	out := hotstuff.InstanceOutput{
+	out := mpa.InstanceOutput{
 		InstanceID:  3,
 		LocalHeight: block.Height,
 		Rank:        19,
@@ -234,7 +234,7 @@ func TestPublishOrderedCheckpoint_WritesLatestCheckpointForInjectedStore(t *test
 
 func TestPublishOrderedCheckpoint_AcceptsNilStoreForNoOpPath(t *testing.T) {
 	block := types.NewBlock(6, nil, []byte("nil-store"), 5, 7, 0, 0, nil, nil)
-	out := hotstuff.InstanceOutput{
+	out := mpa.InstanceOutput{
 		InstanceID:  4,
 		LocalHeight: block.Height,
 		Rank:        20,
@@ -250,7 +250,7 @@ func TestPublishOrderedCheckpoint_AcceptsNilStoreForNoOpPath(t *testing.T) {
 func TestPublishOrderedCheckpoint_SkipsLocalPublishWithoutFallback(t *testing.T) {
 	log := gbc.NewLog()
 	block := types.NewBlock(1, nil, []byte("no-local-fallback"), 1, 1, 0, 0, nil, nil)
-	out := hotstuff.InstanceOutput{
+	out := mpa.InstanceOutput{
 		InstanceID:  1,
 		LocalHeight: block.Height,
 		Rank:        11,
@@ -324,7 +324,7 @@ func TestApplyOrderedOutput_CertifiedBarrierCommitsMetadataBeforeLegacyCallback(
 	defer node.Stop()
 	logStore := node.Log()
 
-	exec := hotstuff.NewExecutor(mm.GetCurrentConfig().ToValidatorSet())
+	exec := mpa.NewExecutor(mm.GetCurrentConfig().ToValidatorSet())
 	exec.SetReconfigAuthorizer(func(data *types.ReconfigData) bool {
 		return data != nil && data.Type == types.ReconfigJoin && data.NodeID == 1
 	})
@@ -349,14 +349,14 @@ func TestApplyOrderedOutput_CertifiedBarrierCommitsMetadataBeforeLegacyCallback(
 	rawTx, _ := json.Marshal(&types.Transaction{Type: types.TxTypeReconfig, Payload: reconfigPayload})
 	block := types.NewBlock(1, nil, rawTx, 1, 1, 0, 0, nil, nil)
 	exec.SetCertifiedActivationBarrier(func(committedBlock *types.Block, activationRank uint64) error {
-		return publishOrderedCheckpoint(logStore, node, false, hotstuff.InstanceOutput{
+		return publishOrderedCheckpoint(logStore, node, false, mpa.InstanceOutput{
 			LocalHeight: committedBlock.Height,
 			Rank:        activationRank,
 			BlockHash:   committedBlock.Hash,
 			Block:       committedBlock,
 		})
 	})
-	_, err := applyOrderedOutput(hotstuff.InstanceOutput{LocalHeight: block.Height, Rank: 1, BlockHash: block.Hash, Block: block}, exec)
+	_, err := applyOrderedOutput(mpa.InstanceOutput{LocalHeight: block.Height, Rank: 1, BlockHash: block.Hash, Block: block}, exec)
 	if err != nil {
 		t.Fatalf("commit-then-apply wrapper failed: %v", err)
 	}
@@ -370,14 +370,14 @@ func TestApplyOrderedOutput_OrdinaryBlockSkipsActivationBarrier(t *testing.T) {
 	initial := map[uint64]*types.Validator{
 		0: {ID: 0, PublicKey: kp0.PublicKey, Power: 1, IsActive: true},
 	}
-	exec := hotstuff.NewExecutor(types.NewValidatorSet(1, initial))
+	exec := mpa.NewExecutor(types.NewValidatorSet(1, initial))
 	barrierCalled := false
 	exec.SetCertifiedActivationBarrier(func(*types.Block, uint64) error {
 		barrierCalled = true
 		return errors.New("ordinary block unexpectedly entered membership barrier")
 	})
 	block := types.NewBlock(1, nil, []byte("ordinary"), 1, 1, 0, 0, nil, nil)
-	out, err := applyOrderedOutput(hotstuff.InstanceOutput{
+	out, err := applyOrderedOutput(mpa.InstanceOutput{
 		LocalHeight: block.Height,
 		BlockHash:   block.Hash,
 		Block:       block,
@@ -399,20 +399,20 @@ func TestApplyOrderedOutput_OrdinaryBlockSkipsActivationBarrier(t *testing.T) {
 func TestBuildPredecessorTailNoOpAckKeepsDistinctIdentities(t *testing.T) {
 	deliveredHash := bytes.Repeat([]byte{0x91}, 32)
 	canonicalNoOpHash := bytes.Repeat([]byte{0x92}, 32)
-	delivery := hotstuff.OrderedDelivery{
+	delivery := mpa.OrderedDelivery{
 		Rank:       2,
 		Hash:       append([]byte(nil), deliveredHash...),
 		BlockHash:  append([]byte(nil), deliveredHash...),
 		DeliveryID: "delivery-2",
 		ReceiptID:  "receipt-2",
 	}
-	delivered := hotstuff.InstanceOutput{
+	delivered := mpa.InstanceOutput{
 		InstanceID:  0,
 		LocalHeight: 1,
 		Rank:        2,
 		BlockHash:   append([]byte(nil), deliveredHash...),
 	}
-	noOp := hotstuff.OrderedNoOpReceipt{
+	noOp := mpa.OrderedNoOpReceipt{
 		Rank:        2,
 		InstanceID:  0,
 		LocalHeight: 1,
@@ -435,14 +435,14 @@ func TestPredecessorTailNoOpAckCarriesApplicationReceiptDigest(t *testing.T) {
 	initial := types.NewValidatorSet(2, map[uint64]*types.Validator{
 		0: {ID: 0, Power: 1, IsActive: true},
 	})
-	application, err := hotstuff.NewFileDurableApplication(filepath.Join(t.TempDir(), "application", "receipts.jsonl"))
+	application, err := mpa.NewFileDurableApplication(filepath.Join(t.TempDir(), "application", "receipts.jsonl"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer application.Close()
-	exec, err := hotstuff.NewProductionExecutor(
+	exec, err := mpa.NewProductionExecutor(
 		initial,
-		hotstuff.NewMemoryReceiptStore(2),
+		mpa.NewMemoryReceiptStore(2),
 		application,
 		func(*types.Block, uint64, *types.ValidatorSet, []*types.EpochTransition) error { return nil },
 	)
@@ -451,14 +451,14 @@ func TestPredecessorTailNoOpAckCarriesApplicationReceiptDigest(t *testing.T) {
 	}
 	oldDomain := types.SigningDomain{DeploymentVersion: 1, ConfigID: 1, Epoch: 1, Lane: 0}
 	block := types.NewBlockForDomain(1, nil, []byte("predecessor-tail"), 1, oldDomain, 1, 1, nil, nil)
-	out := hotstuff.InstanceOutput{
+	out := mpa.InstanceOutput{
 		InstanceID:  0,
 		LocalHeight: block.Height,
 		Rank:        2,
 		BlockHash:   append([]byte(nil), block.Hash...),
 		Block:       block,
 	}
-	if _, err := applyOrderedOutput(out, exec); !errors.Is(err, hotstuff.ErrOrderedBlockOutsideInstalledDomain) {
+	if _, err := applyOrderedOutput(out, exec); !errors.Is(err, mpa.ErrOrderedBlockOutsideInstalledDomain) {
 		t.Fatalf("predecessor-tail block did not hit the installed-domain fence: %v", err)
 	}
 
@@ -476,15 +476,15 @@ func TestPredecessorTailNoOpAckCarriesApplicationReceiptDigest(t *testing.T) {
 	deliveredHash := append([]byte(nil), block.Hash...)
 
 	ordererPath := filepath.Join(t.TempDir(), "orderer", "state.jsonl")
-	ordererStore, err := hotstuff.NewFileGlobalOrdererStore(ordererPath)
+	ordererStore, err := mpa.NewFileGlobalOrdererStore(ordererPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	orderer, err := hotstuff.OpenGlobalOrderer(hotstuff.GlobalOrdererOptions{
+	orderer, err := mpa.OpenGlobalOrderer(mpa.GlobalOrdererOptions{
 		NumInstances:    2,
 		BarTimeout:      time.Millisecond,
 		Store:           ordererStore,
-		AckContractMode: hotstuff.AckContractDurableV3,
+		AckContractMode: mpa.AckContractDurableV3,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -512,15 +512,15 @@ func TestPredecessorTailNoOpAckCarriesApplicationReceiptDigest(t *testing.T) {
 		t.Fatalf("V3 orderer did not persist typed predecessor-tail receipt: %+v", snapshot)
 	}
 
-	restartedStore, err := hotstuff.NewFileGlobalOrdererStore(ordererPath)
+	restartedStore, err := mpa.NewFileGlobalOrdererStore(ordererPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	restarted, err := hotstuff.OpenGlobalOrderer(hotstuff.GlobalOrdererOptions{
+	restarted, err := mpa.OpenGlobalOrderer(mpa.GlobalOrdererOptions{
 		NumInstances:    2,
 		BarTimeout:      time.Millisecond,
 		Store:           restartedStore,
-		AckContractMode: hotstuff.AckContractDurableV3,
+		AckContractMode: mpa.AckContractDurableV3,
 	})
 	if err != nil {
 		t.Fatalf("reopen predecessor-tail V3 WAL: %v", err)
@@ -542,7 +542,7 @@ func TestApplyOrderedOutput_ActivationPoint(t *testing.T) {
 		0: {ID: 0, PublicKey: kp0.PublicKey, Power: 1, IsActive: true},
 	}
 	mm := membership.NewMembershipManager(initial)
-	exec := hotstuff.NewExecutor(mm.GetCurrentConfig().ToValidatorSet())
+	exec := mpa.NewExecutor(mm.GetCurrentConfig().ToValidatorSet())
 	exec.SetReconfigAuthorizer(func(data *types.ReconfigData) bool {
 		return data != nil && data.Type == types.ReconfigJoin && data.NodeID == 1
 	})
@@ -557,7 +557,7 @@ func TestApplyOrderedOutput_ActivationPoint(t *testing.T) {
 	normalTx := &types.Transaction{Type: types.TxTypeNormal, Payload: []byte("x")}
 	rawNormal, _ := json.Marshal(normalTx)
 	normalBlock := types.NewBlock(1, nil, rawNormal, 1, baseEpoch, 0, 0, nil, nil)
-	normalOut, err := applyOrderedOutput(hotstuff.InstanceOutput{
+	normalOut, err := applyOrderedOutput(mpa.InstanceOutput{
 		InstanceID:  0,
 		LocalHeight: normalBlock.Height,
 		Rank:        7,
@@ -587,7 +587,7 @@ func TestApplyOrderedOutput_ActivationPoint(t *testing.T) {
 	tx := &types.Transaction{Type: types.TxTypeReconfig, Payload: reconfigPayload}
 	rawTx, _ := json.Marshal(tx)
 	reconfigBlock := types.NewBlock(2, nil, rawTx, 2, baseEpoch, 0, 0, nil, nil)
-	orderedOut, err := applyOrderedOutput(hotstuff.InstanceOutput{
+	orderedOut, err := applyOrderedOutput(mpa.InstanceOutput{
 		InstanceID:  0,
 		LocalHeight: reconfigBlock.Height,
 		Rank:        8,
@@ -624,7 +624,7 @@ func TestApplyOrderedOutput_DoesNotEmitQueuedFutureTransition(t *testing.T) {
 		0: {ID: 0, PublicKey: kp0.PublicKey, Power: 1, IsActive: true},
 	}
 	mm := membership.NewMembershipManager(initial)
-	exec := hotstuff.NewExecutor(mm.GetCurrentConfig().ToValidatorSet())
+	exec := mpa.NewExecutor(mm.GetCurrentConfig().ToValidatorSet())
 	exec.SetReconfigAuthorizer(func(data *types.ReconfigData) bool {
 		return data != nil && data.Type == types.ReconfigJoin && (data.NodeID == 1 || data.NodeID == 2)
 	})
@@ -649,7 +649,7 @@ func TestApplyOrderedOutput_DoesNotEmitQueuedFutureTransition(t *testing.T) {
 	join2Tx, _ := json.Marshal(&types.Transaction{Type: types.TxTypeReconfig, Payload: join2Payload})
 	blockB := types.NewBlock(2, nil, join2Tx, 2, 2, 0, 0, nil, nil)
 
-	outA, err := applyOrderedOutput(hotstuff.InstanceOutput{InstanceID: 0, LocalHeight: blockA.Height, Rank: 10, BlockHash: blockA.Hash, Block: blockA}, exec)
+	outA, err := applyOrderedOutput(mpa.InstanceOutput{InstanceID: 0, LocalHeight: blockA.Height, Rank: 10, BlockHash: blockA.Hash, Block: blockA}, exec)
 	if err != nil {
 		t.Fatalf("apply ordered output A: %v", err)
 	}
@@ -663,7 +663,7 @@ func TestApplyOrderedOutput_DoesNotEmitQueuedFutureTransition(t *testing.T) {
 		t.Fatalf("membership advanced too far after first ordered output: epoch=%d", mm.GetCurrentConfig().ID)
 	}
 
-	outB, err := applyOrderedOutput(hotstuff.InstanceOutput{InstanceID: 1, LocalHeight: blockB.Height, Rank: 11, BlockHash: blockB.Hash, Block: blockB}, exec)
+	outB, err := applyOrderedOutput(mpa.InstanceOutput{InstanceID: 1, LocalHeight: blockB.Height, Rank: 11, BlockHash: blockB.Hash, Block: blockB}, exec)
 	if err != nil {
 		t.Fatalf("apply ordered output B: %v", err)
 	}
@@ -684,7 +684,7 @@ func TestApplyOrderedOutput_RetriesWithoutReexecutionAfterCallbackFailure(t *tes
 		0: {ID: 0, PublicKey: kp0.PublicKey, Power: 1, IsActive: true},
 	}
 	mm := membership.NewMembershipManager(initial)
-	exec := hotstuff.NewExecutor(mm.GetCurrentConfig().ToValidatorSet())
+	exec := mpa.NewExecutor(mm.GetCurrentConfig().ToValidatorSet())
 	exec.SetReconfigAuthorizer(func(data *types.ReconfigData) bool {
 		return data != nil && data.Type == types.ReconfigJoin && data.NodeID == 1
 	})
@@ -706,7 +706,7 @@ func TestApplyOrderedOutput_RetriesWithoutReexecutionAfterCallbackFailure(t *tes
 	reconfigPayload, _ := json.Marshal(reconfig)
 	txPayload, _ := json.Marshal(&types.Transaction{Type: types.TxTypeReconfig, Payload: reconfigPayload})
 	block := types.NewBlock(1, nil, txPayload, 1, 1, 0, 0, nil, nil)
-	ordered := hotstuff.InstanceOutput{InstanceID: 0, LocalHeight: block.Height, Rank: 12, BlockHash: block.Hash, Block: block}
+	ordered := mpa.InstanceOutput{InstanceID: 0, LocalHeight: block.Height, Rank: 12, BlockHash: block.Hash, Block: block}
 
 	first, err := applyOrderedOutput(ordered, exec)
 	if err == nil {
@@ -752,7 +752,7 @@ func TestApplyOrderedOutput_IsIdempotentForReplay(t *testing.T) {
 		0: {ID: 0, PublicKey: kp0.PublicKey, Power: 1, IsActive: true},
 	}
 	mm := membership.NewMembershipManager(initial)
-	exec := hotstuff.NewExecutor(mm.GetCurrentConfig().ToValidatorSet())
+	exec := mpa.NewExecutor(mm.GetCurrentConfig().ToValidatorSet())
 	exec.SetReconfigAuthorizer(func(data *types.ReconfigData) bool {
 		return data != nil && data.Type == types.ReconfigJoin && data.NodeID == 1
 	})
@@ -769,7 +769,7 @@ func TestApplyOrderedOutput_IsIdempotentForReplay(t *testing.T) {
 	reconfigPayload, _ := json.Marshal(reconfig)
 	txPayload, _ := json.Marshal(&types.Transaction{Type: types.TxTypeReconfig, Payload: reconfigPayload})
 	block := types.NewBlock(1, nil, txPayload, 1, 1, 0, 0, nil, nil)
-	ordered := hotstuff.InstanceOutput{InstanceID: 0, LocalHeight: block.Height, Rank: 12, BlockHash: block.Hash, Block: block}
+	ordered := mpa.InstanceOutput{InstanceID: 0, LocalHeight: block.Height, Rank: 12, BlockHash: block.Hash, Block: block}
 
 	first, err := applyOrderedOutput(ordered, exec)
 	if err != nil {
@@ -895,7 +895,7 @@ func TestWireHydraAutoLeaveInjectionInstallsCallbackBeforeStartWindow(t *testing
 	if before != 0 {
 		t.Fatalf("expected no hydra transition callback before wiring")
 	}
-	wireHydraAutoLeaveInjection(hydraMgr, mm, []*hotstuff.Engine{engine})
+	wireHydraAutoLeaveInjection(hydraMgr, mm, []*mpa.Engine{engine})
 	after := hydraTransitionCallbackPointer(hydraMgr)
 	if after == 0 {
 		t.Fatalf("expected hydra transition callback after wiring")
@@ -929,7 +929,7 @@ func TestInjectHydraAutoLeavesUsesSingleExplicitEngine(t *testing.T) {
 		QuorumSize: 1,
 	}
 
-	injectHydraAutoLeaves(config, proof, mm, []*hotstuff.Engine{engineA, engineB})
+	injectHydraAutoLeaves(config, proof, mm, []*mpa.Engine{engineA, engineB})
 
 	txA := drainSingleReconfigTx(t, hydraInjectionMempool(engineA))
 	if txA == nil {
@@ -1012,7 +1012,7 @@ func TestInstallCommittedValidatorSetUpdatesHydraBeforeEngineLeaderRefresh(t *te
 		ConfigHash:       newValSet.Hash(),
 	}}
 
-	if err := installCommittedValidatorSet(newValSet, transitions, mm, []*hotstuff.Engine{engine}, nil, "", hydraMgr); err != nil {
+	if err := installCommittedValidatorSet(newValSet, transitions, mm, []*mpa.Engine{engine}, nil, "", hydraMgr); err != nil {
 		t.Fatalf("install committed validator set: %v", err)
 	}
 	if !reflect.DeepEqual(hydraMgr.AllowedLeaders(), []uint64{0, 1}) {
@@ -1198,7 +1198,7 @@ func TestInstallCommittedValidatorSetIgnoresStaleLowerEpochWithoutClearingHydraP
 		QuorumSize:       newerValSet.QuorumSize,
 		ConfigHash:       newerValSet.Hash(),
 	}}
-	if err := installCommittedValidatorSet(newerValSet, newerTransitions, mm, []*hotstuff.Engine{engine}, nil, "", hydraMgr); err != nil {
+	if err := installCommittedValidatorSet(newerValSet, newerTransitions, mm, []*mpa.Engine{engine}, nil, "", hydraMgr); err != nil {
 		t.Fatalf("install newer validator set: %v", err)
 	}
 	beforeHydraCurrent := hydraMgr.GetCurrentConfiguration()
@@ -1231,7 +1231,7 @@ func TestInstallCommittedValidatorSetIgnoresStaleLowerEpochWithoutClearingHydraP
 		QuorumSize:       staleValSet.QuorumSize,
 		ConfigHash:       staleValSet.Hash(),
 	}}
-	if err := installCommittedValidatorSet(staleValSet, staleTransitions, mm, []*hotstuff.Engine{engine}, nil, "", hydraMgr); err != nil {
+	if err := installCommittedValidatorSet(staleValSet, staleTransitions, mm, []*mpa.Engine{engine}, nil, "", hydraMgr); err != nil {
 		t.Fatalf("stale committed validator set should be ignored, got error: %v", err)
 	}
 	if pending := hydraMgr.TempConfigManager.GetPendingJoins(); !reflect.DeepEqual(pending, beforePendingJoins) {
@@ -1308,7 +1308,7 @@ func TestInstallCommittedValidatorSetRejectsConflictingSameEpochWithoutClearingH
 		QuorumSize:       installed.QuorumSize,
 		ConfigHash:       installed.Hash(),
 	}}
-	if err := installCommittedValidatorSet(installed, installedTransitions, mm, []*hotstuff.Engine{engine}, nil, "", hydraMgr); err != nil {
+	if err := installCommittedValidatorSet(installed, installedTransitions, mm, []*mpa.Engine{engine}, nil, "", hydraMgr); err != nil {
 		t.Fatalf("install initial epoch-2 validator set: %v", err)
 	}
 	beforeHydraCurrent := hydraMgr.GetCurrentConfiguration()
@@ -1341,7 +1341,7 @@ func TestInstallCommittedValidatorSetRejectsConflictingSameEpochWithoutClearingH
 		QuorumSize:       conflicting.QuorumSize,
 		ConfigHash:       conflicting.Hash(),
 	}}
-	if err := installCommittedValidatorSet(conflicting, conflictingTransitions, mm, []*hotstuff.Engine{engine}, nil, "", hydraMgr); err == nil {
+	if err := installCommittedValidatorSet(conflicting, conflictingTransitions, mm, []*mpa.Engine{engine}, nil, "", hydraMgr); err == nil {
 		t.Fatalf("expected conflicting same-epoch validator set to fail")
 	} else if !strings.Contains(err.Error(), "conflicting committed validator set") {
 		t.Fatalf("expected conflicting same-epoch validator set error, got: %v", err)
@@ -1445,7 +1445,7 @@ func TestInstallCommittedValidatorSetReconcilesHydraAndEngineOnReplayWithoutClea
 	beforePendingJoins := hydraMgr.TempConfigManager.GetPendingJoins()
 	beforePendingLeaves := hydraMgr.TempConfigManager.GetPendingLeaves()
 	beforeTempHistory := hydraMgr.TempConfigManager.GetHistory()
-	if err := installCommittedValidatorSet(newValSet, transitions, mm, []*hotstuff.Engine{engine}, nil, "", hydraMgr); err != nil {
+	if err := installCommittedValidatorSet(newValSet, transitions, mm, []*mpa.Engine{engine}, nil, "", hydraMgr); err != nil {
 		t.Fatalf("replay committed validator set should reconcile hydra and engine: %v", err)
 	}
 	hydraCurrent := hydraMgr.GetCurrentConfiguration()
@@ -1491,7 +1491,7 @@ func TestInstallCommittedValidatorSetRejectsHydraMirrorFailureBeforeMembershipAd
 		0: {ID: 0, PublicKey: kp0.PublicKey, Power: 1, IsActive: true},
 	}
 	mm := membership.NewMembershipManager(initial)
-	exec := hotstuff.NewExecutor(mm.GetCurrentConfig().ToValidatorSet())
+	exec := mpa.NewExecutor(mm.GetCurrentConfig().ToValidatorSet())
 	exec.SetReconfigAuthorizer(func(data *types.ReconfigData) bool {
 		return data != nil && data.Type == types.ReconfigJoin && data.NodeID == 1
 	})
@@ -1509,7 +1509,7 @@ func TestInstallCommittedValidatorSetRejectsHydraMirrorFailureBeforeMembershipAd
 	brokenHydraMgr.TempConfigManager = nil
 
 	exec.SetEpochChangeCallback(func(newValSet *types.ValidatorSet, transitions []*types.EpochTransition) error {
-		return installCommittedValidatorSet(newValSet, transitions, mm, []*hotstuff.Engine{engine}, nil, "", brokenHydraMgr)
+		return installCommittedValidatorSet(newValSet, transitions, mm, []*mpa.Engine{engine}, nil, "", brokenHydraMgr)
 	})
 
 	block := types.NewBlock(4, nil, []byte("payload"), 1, 1, 0, 0, nil, nil)
@@ -1761,7 +1761,7 @@ func TestManifestVRFState_WiresAllInstances(t *testing.T) {
 	for instanceID := uint64(0); instanceID < 2; instanceID++ {
 		store := storage.NewStorageManager(1000 + instanceID)
 		defer store.Close()
-		engine := hotstuff.NewEngineWithInstanceAndOptions(1, keypair, types.NewValidatorSet(1, validators), nil, store, instanceID, 2, "test-consensus", nil, hotstuff.DefaultEngineOptions())
+		engine := mpa.NewEngineWithInstanceAndOptions(1, keypair, types.NewValidatorSet(1, validators), nil, store, instanceID, 2, "test-consensus", nil, mpa.DefaultEngineOptions())
 		engine.SetLocalVRFKeypair(vrfPriv, vrfPub)
 		for validatorID, pubKey := range vrfPubKeys {
 			engine.RegisterVRFPubKey(validatorID, pubKey)
@@ -1835,20 +1835,20 @@ func TestLoadBootstrapState_RejectsImplicitSingleNodeExperiment(t *testing.T) {
 }
 
 func TestBuildAdminMux_RejectsWrongMethodsOnPrivilegedRoutes(t *testing.T) {
-	engine := buildAdaptiveEngineForTest(t)
+	engine := buildSEAEngineForTest(t)
 	memberMgr := membership.NewMembershipManager(engine.GetCurrentValidatorSet().Validators)
 	handler := buildAdminMux(
 		0,
 		&types.Keypair{PublicKey: engine.GetCurrentValidatorSet().Validators[0].PublicKey},
 		engine,
 		memberMgr,
-		[]*hotstuff.Engine{engine},
-		hotstuff.NewGlobalOrderer(1, 50*time.Millisecond),
-		hotstuff.NewGlobalConfirmedMetrics(50*time.Millisecond),
+		[]*mpa.Engine{engine},
+		mpa.NewGlobalOrderer(1, 50*time.Millisecond),
+		mpa.NewGlobalConfirmedMetrics(50*time.Millisecond),
 		nil,
 		nil,
 		nil,
-		&evolvbftAdaptiveRuntime{},
+		&seaRuntime{},
 		nil,
 		false,
 	)
@@ -1877,20 +1877,20 @@ func TestBuildAdminMux_RejectsWrongMethodsOnPrivilegedRoutes(t *testing.T) {
 }
 
 func TestBuildAdminMux_DisablesPprofByDefault(t *testing.T) {
-	engine := buildAdaptiveEngineForTest(t)
+	engine := buildSEAEngineForTest(t)
 	memberMgr := membership.NewMembershipManager(engine.GetCurrentValidatorSet().Validators)
 	handler := buildAdminMux(
 		0,
 		&types.Keypair{PublicKey: engine.GetCurrentValidatorSet().Validators[0].PublicKey},
 		engine,
 		memberMgr,
-		[]*hotstuff.Engine{engine},
-		hotstuff.NewGlobalOrderer(1, 50*time.Millisecond),
-		hotstuff.NewGlobalConfirmedMetrics(50*time.Millisecond),
+		[]*mpa.Engine{engine},
+		mpa.NewGlobalOrderer(1, 50*time.Millisecond),
+		mpa.NewGlobalConfirmedMetrics(50*time.Millisecond),
 		nil,
 		nil,
 		nil,
-		&evolvbftAdaptiveRuntime{},
+		&seaRuntime{},
 		nil,
 		false,
 	)
@@ -1903,20 +1903,20 @@ func TestBuildAdminMux_DisablesPprofByDefault(t *testing.T) {
 }
 
 func TestBuildAdminMux_EnablesPprofWhenConfigured(t *testing.T) {
-	engine := buildAdaptiveEngineForTest(t)
+	engine := buildSEAEngineForTest(t)
 	memberMgr := membership.NewMembershipManager(engine.GetCurrentValidatorSet().Validators)
 	handler := buildAdminMux(
 		0,
 		&types.Keypair{PublicKey: engine.GetCurrentValidatorSet().Validators[0].PublicKey},
 		engine,
 		memberMgr,
-		[]*hotstuff.Engine{engine},
-		hotstuff.NewGlobalOrderer(1, 50*time.Millisecond),
-		hotstuff.NewGlobalConfirmedMetrics(50*time.Millisecond),
+		[]*mpa.Engine{engine},
+		mpa.NewGlobalOrderer(1, 50*time.Millisecond),
+		mpa.NewGlobalConfirmedMetrics(50*time.Millisecond),
 		nil,
 		nil,
 		nil,
-		&evolvbftAdaptiveRuntime{},
+		&seaRuntime{},
 		nil,
 		true,
 	)
@@ -1928,7 +1928,7 @@ func TestBuildAdminMux_EnablesPprofWhenConfigured(t *testing.T) {
 	}
 }
 
-func setMempoolMaxTxSize(engine *hotstuff.Engine, size int) {
+func setMempoolMaxTxSize(engine *mpa.Engine, size int) {
 	mp := hydraInjectionMempool(engine)
 	if mp == nil {
 		return
@@ -1938,20 +1938,20 @@ func setMempoolMaxTxSize(engine *hotstuff.Engine, size int) {
 }
 
 func TestBuildAdminMux_RejectsOversizedBodies(t *testing.T) {
-	engine := buildAdaptiveEngineForTest(t)
+	engine := buildSEAEngineForTest(t)
 	memberMgr := membership.NewMembershipManager(engine.GetCurrentValidatorSet().Validators)
 	handler := buildAdminMux(
 		0,
 		&types.Keypair{PublicKey: engine.GetCurrentValidatorSet().Validators[0].PublicKey},
 		engine,
 		memberMgr,
-		[]*hotstuff.Engine{engine},
-		hotstuff.NewGlobalOrderer(1, 50*time.Millisecond),
-		hotstuff.NewGlobalConfirmedMetrics(50*time.Millisecond),
+		[]*mpa.Engine{engine},
+		mpa.NewGlobalOrderer(1, 50*time.Millisecond),
+		mpa.NewGlobalConfirmedMetrics(50*time.Millisecond),
 		nil,
 		nil,
 		nil,
-		&evolvbftAdaptiveRuntime{},
+		&seaRuntime{},
 		nil,
 		false,
 	)
@@ -1963,7 +1963,7 @@ func TestBuildAdminMux_RejectsOversizedBodies(t *testing.T) {
 		t.Fatalf("expected oversized /tx body to return 413, got %d", txResp.Code)
 	}
 
-	ctxReq := newLoopbackAdminRequest(http.MethodPost, "/adaptive/context", strings.NewReader(`{"heterogeneity_score":"`+strings.Repeat("x", adminMaxAdaptiveContextBodyBytes+1)+`"}`))
+	ctxReq := newLoopbackAdminRequest(http.MethodPost, "/adaptive/context", strings.NewReader(`{"heterogeneity_score":"`+strings.Repeat("x", adminMaxSEAContextBodyBytes+1)+`"}`))
 	ctxResp := httptest.NewRecorder()
 	handler.ServeHTTP(ctxResp, ctxReq)
 	if ctxResp.Code != http.StatusRequestEntityTooLarge {
@@ -1972,7 +1972,7 @@ func TestBuildAdminMux_RejectsOversizedBodies(t *testing.T) {
 }
 
 func TestBuildAdminMux_JoinFailureRollsBackHydraPendingIntent(t *testing.T) {
-	engine := buildAdaptiveEngineForTest(t)
+	engine := buildSEAEngineForTest(t)
 	setMempoolMaxTxSize(engine, 1)
 	memberMgr := membership.NewMembershipManager(engine.GetCurrentValidatorSet().Validators)
 	hydraValidators := make(map[uint64]*hydra.Validator, len(engine.GetCurrentValidatorSet().Validators))
@@ -1993,13 +1993,13 @@ func TestBuildAdminMux_JoinFailureRollsBackHydraPendingIntent(t *testing.T) {
 		&types.Keypair{PublicKey: kp.PublicKey, PrivateKey: kp.PrivateKey},
 		engine,
 		memberMgr,
-		[]*hotstuff.Engine{engine},
-		hotstuff.NewGlobalOrderer(1, 50*time.Millisecond),
-		hotstuff.NewGlobalConfirmedMetrics(50*time.Millisecond),
+		[]*mpa.Engine{engine},
+		mpa.NewGlobalOrderer(1, 50*time.Millisecond),
+		mpa.NewGlobalConfirmedMetrics(50*time.Millisecond),
 		nil,
 		hydraMgr,
 		nil,
-		&evolvbftAdaptiveRuntime{},
+		&seaRuntime{},
 		nil,
 		false,
 	)
@@ -2015,7 +2015,7 @@ func TestBuildAdminMux_JoinFailureRollsBackHydraPendingIntent(t *testing.T) {
 }
 
 func TestBuildAdminMux_JoinReturns500WhenSubmissionFails(t *testing.T) {
-	engine := buildAdaptiveEngineForTest(t)
+	engine := buildSEAEngineForTest(t)
 	setMempoolMaxTxSize(engine, 1)
 	memberMgr := membership.NewMembershipManager(engine.GetCurrentValidatorSet().Validators)
 	kp, err := crypto.GenerateKeyPair()
@@ -2027,13 +2027,13 @@ func TestBuildAdminMux_JoinReturns500WhenSubmissionFails(t *testing.T) {
 		&types.Keypair{PublicKey: kp.PublicKey, PrivateKey: kp.PrivateKey},
 		engine,
 		memberMgr,
-		[]*hotstuff.Engine{engine},
-		hotstuff.NewGlobalOrderer(1, 50*time.Millisecond),
-		hotstuff.NewGlobalConfirmedMetrics(50*time.Millisecond),
+		[]*mpa.Engine{engine},
+		mpa.NewGlobalOrderer(1, 50*time.Millisecond),
+		mpa.NewGlobalConfirmedMetrics(50*time.Millisecond),
 		nil,
 		nil,
 		nil,
-		&evolvbftAdaptiveRuntime{},
+		&seaRuntime{},
 		nil,
 		false,
 	)
@@ -2046,7 +2046,7 @@ func TestBuildAdminMux_JoinReturns500WhenSubmissionFails(t *testing.T) {
 }
 
 func TestBuildAdminMux_LeaveReturns500WhenSubmissionFails(t *testing.T) {
-	engine := buildAdaptiveEngineForTest(t)
+	engine := buildSEAEngineForTest(t)
 	setMempoolMaxTxSize(engine, 1)
 	memberMgr := membership.NewMembershipManager(engine.GetCurrentValidatorSet().Validators)
 	kp, err := crypto.GenerateKeyPair()
@@ -2058,13 +2058,13 @@ func TestBuildAdminMux_LeaveReturns500WhenSubmissionFails(t *testing.T) {
 		&types.Keypair{PublicKey: kp.PublicKey, PrivateKey: kp.PrivateKey},
 		engine,
 		memberMgr,
-		[]*hotstuff.Engine{engine},
-		hotstuff.NewGlobalOrderer(1, 50*time.Millisecond),
-		hotstuff.NewGlobalConfirmedMetrics(50*time.Millisecond),
+		[]*mpa.Engine{engine},
+		mpa.NewGlobalOrderer(1, 50*time.Millisecond),
+		mpa.NewGlobalConfirmedMetrics(50*time.Millisecond),
 		nil,
 		nil,
 		nil,
-		&evolvbftAdaptiveRuntime{},
+		&seaRuntime{},
 		nil,
 		false,
 	)
@@ -2084,7 +2084,7 @@ func TestBuildAdminMux_LeaveReturns500WhenSubmissionFails(t *testing.T) {
 }
 
 func TestBuildAdminMux_JoinUsesHydraPendingIntentPath(t *testing.T) {
-	engine := buildAdaptiveEngineForTest(t)
+	engine := buildSEAEngineForTest(t)
 	memberMgr := membership.NewMembershipManager(engine.GetCurrentValidatorSet().Validators)
 	hydraValidators := make(map[uint64]*hydra.Validator, len(engine.GetCurrentValidatorSet().Validators))
 	for id, v := range engine.GetCurrentValidatorSet().Validators {
@@ -2104,13 +2104,13 @@ func TestBuildAdminMux_JoinUsesHydraPendingIntentPath(t *testing.T) {
 		&types.Keypair{PublicKey: kp.PublicKey, PrivateKey: kp.PrivateKey},
 		engine,
 		memberMgr,
-		[]*hotstuff.Engine{engine},
-		hotstuff.NewGlobalOrderer(1, 50*time.Millisecond),
-		hotstuff.NewGlobalConfirmedMetrics(50*time.Millisecond),
+		[]*mpa.Engine{engine},
+		mpa.NewGlobalOrderer(1, 50*time.Millisecond),
+		mpa.NewGlobalConfirmedMetrics(50*time.Millisecond),
 		nil,
 		hydraMgr,
 		nil,
-		&evolvbftAdaptiveRuntime{},
+		&seaRuntime{},
 		nil,
 		false,
 	)
@@ -2147,7 +2147,7 @@ func TestBuildAdminMux_JoinUsesHydraPendingIntentPath(t *testing.T) {
 }
 
 func TestBuildAdminMux_LeaveUsesHydraPendingIntentPath(t *testing.T) {
-	engine := buildAdaptiveEngineForTest(t)
+	engine := buildSEAEngineForTest(t)
 	memberMgr := membership.NewMembershipManager(engine.GetCurrentValidatorSet().Validators)
 	hydraValidators := make(map[uint64]*hydra.Validator, len(engine.GetCurrentValidatorSet().Validators))
 	for id, v := range engine.GetCurrentValidatorSet().Validators {
@@ -2167,13 +2167,13 @@ func TestBuildAdminMux_LeaveUsesHydraPendingIntentPath(t *testing.T) {
 		&types.Keypair{PublicKey: kp.PublicKey, PrivateKey: kp.PrivateKey},
 		engine,
 		memberMgr,
-		[]*hotstuff.Engine{engine},
-		hotstuff.NewGlobalOrderer(1, 50*time.Millisecond),
-		hotstuff.NewGlobalConfirmedMetrics(50*time.Millisecond),
+		[]*mpa.Engine{engine},
+		mpa.NewGlobalOrderer(1, 50*time.Millisecond),
+		mpa.NewGlobalConfirmedMetrics(50*time.Millisecond),
 		nil,
 		hydraMgr,
 		nil,
-		&evolvbftAdaptiveRuntime{},
+		&seaRuntime{},
 		nil,
 		false,
 	)
@@ -2391,7 +2391,7 @@ func TestApplyOrderedOutput_ReplayedManualJoinIsRejectedAfterCommittedInstallCle
 	if err != nil {
 		t.Fatalf("new hydra manager: %v", err)
 	}
-	exec := hotstuff.NewExecutor(memberMgr.GetCurrentConfig().ToValidatorSet())
+	exec := mpa.NewExecutor(memberMgr.GetCurrentConfig().ToValidatorSet())
 	exec.SetReconfigAuthorizer(func(data *types.ReconfigData) bool {
 		return reconfigAuthorizedByHydraPendingIntent(data, hydraMgr)
 	})
@@ -2421,7 +2421,7 @@ func TestApplyOrderedOutput_ReplayedManualJoinIsRejectedAfterCommittedInstallCle
 	txPayload, _ := json.Marshal(&types.Transaction{Type: types.TxTypeReconfig, Payload: joinPayload})
 
 	firstBlock := types.NewBlock(1, nil, txPayload, 1, baseEpoch, 0, 0, nil, nil)
-	ordered := hotstuff.InstanceOutput{
+	ordered := mpa.InstanceOutput{
 		InstanceID:  0,
 		LocalHeight: firstBlock.Height,
 		Rank:        28,
@@ -2460,14 +2460,14 @@ func TestApplyOrderedOutput_ReplayedManualJoinIsRejectedAfterCommittedInstallCle
 	}
 
 	replayBlock := types.NewBlock(2, nil, txPayload, 2, baseEpoch, 0, 0, nil, nil)
-	replay, err := applyOrderedOutput(hotstuff.InstanceOutput{
+	replay, err := applyOrderedOutput(mpa.InstanceOutput{
 		InstanceID:  0,
 		LocalHeight: replayBlock.Height,
 		Rank:        29,
 		BlockHash:   replayBlock.Hash,
 		Block:       replayBlock,
 	}, exec)
-	if !errors.Is(err, hotstuff.ErrOrderedBlockOutsideInstalledDomain) {
+	if !errors.Is(err, mpa.ErrOrderedBlockOutsideInstalledDomain) {
 		t.Fatalf("replayed predecessor-domain join was not rejected at the activation cut: %v", err)
 	}
 	if len(replay.EpochTransitions) != 0 {
@@ -2511,7 +2511,7 @@ func TestApplyOrderedOutput_ReplayedManualLeaveIsRejectedAfterCommittedInstallCl
 	if err != nil {
 		t.Fatalf("new hydra manager: %v", err)
 	}
-	exec := hotstuff.NewExecutor(memberMgr.GetCurrentConfig().ToValidatorSet())
+	exec := mpa.NewExecutor(memberMgr.GetCurrentConfig().ToValidatorSet())
 	exec.SetReconfigAuthorizer(func(data *types.ReconfigData) bool {
 		return reconfigAuthorizedByHydraPendingIntent(data, hydraMgr)
 	})
@@ -2541,7 +2541,7 @@ func TestApplyOrderedOutput_ReplayedManualLeaveIsRejectedAfterCommittedInstallCl
 	txPayload, _ := json.Marshal(&types.Transaction{Type: types.TxTypeReconfig, Payload: leavePayload})
 
 	firstBlock := types.NewBlock(1, nil, txPayload, 1, baseEpoch, 0, 0, nil, nil)
-	first, err := applyOrderedOutput(hotstuff.InstanceOutput{
+	first, err := applyOrderedOutput(mpa.InstanceOutput{
 		InstanceID:  0,
 		LocalHeight: firstBlock.Height,
 		Rank:        30,
@@ -2568,14 +2568,14 @@ func TestApplyOrderedOutput_ReplayedManualLeaveIsRejectedAfterCommittedInstallCl
 	}
 
 	replayBlock := types.NewBlock(2, nil, txPayload, 2, baseEpoch, 0, 0, nil, nil)
-	replay, err := applyOrderedOutput(hotstuff.InstanceOutput{
+	replay, err := applyOrderedOutput(mpa.InstanceOutput{
 		InstanceID:  0,
 		LocalHeight: replayBlock.Height,
 		Rank:        31,
 		BlockHash:   replayBlock.Hash,
 		Block:       replayBlock,
 	}, exec)
-	if !errors.Is(err, hotstuff.ErrOrderedBlockOutsideInstalledDomain) {
+	if !errors.Is(err, mpa.ErrOrderedBlockOutsideInstalledDomain) {
 		t.Fatalf("replayed predecessor-domain leave was not rejected at the activation cut: %v", err)
 	}
 	if len(replay.EpochTransitions) != 0 {
@@ -2593,7 +2593,7 @@ func TestApplyOrderedOutput_ReplayedManualLeaveIsRejectedAfterCommittedInstallCl
 }
 
 func TestBuildAdminMux_JoinRollsBackHydraPendingIntentWhenEngineMissing(t *testing.T) {
-	engine := buildAdaptiveEngineForTest(t)
+	engine := buildSEAEngineForTest(t)
 	memberMgr := membership.NewMembershipManager(engine.GetCurrentValidatorSet().Validators)
 	hydraValidators := make(map[uint64]*hydra.Validator, len(engine.GetCurrentValidatorSet().Validators))
 	for id, v := range engine.GetCurrentValidatorSet().Validators {
@@ -2614,12 +2614,12 @@ func TestBuildAdminMux_JoinRollsBackHydraPendingIntentWhenEngineMissing(t *testi
 		nil,
 		memberMgr,
 		nil,
-		hotstuff.NewGlobalOrderer(1, 50*time.Millisecond),
-		hotstuff.NewGlobalConfirmedMetrics(50*time.Millisecond),
+		mpa.NewGlobalOrderer(1, 50*time.Millisecond),
+		mpa.NewGlobalConfirmedMetrics(50*time.Millisecond),
 		nil,
 		hydraMgr,
 		nil,
-		&evolvbftAdaptiveRuntime{},
+		&seaRuntime{},
 		nil,
 		false,
 	)
@@ -2635,7 +2635,7 @@ func TestBuildAdminMux_JoinRollsBackHydraPendingIntentWhenEngineMissing(t *testi
 }
 
 func TestBuildAdminMux_LeaveRollsBackHydraPendingIntentWhenEngineMissing(t *testing.T) {
-	engine := buildAdaptiveEngineForTest(t)
+	engine := buildSEAEngineForTest(t)
 	memberMgr := membership.NewMembershipManager(engine.GetCurrentValidatorSet().Validators)
 	hydraValidators := make(map[uint64]*hydra.Validator, len(engine.GetCurrentValidatorSet().Validators))
 	for id, v := range engine.GetCurrentValidatorSet().Validators {
@@ -2656,12 +2656,12 @@ func TestBuildAdminMux_LeaveRollsBackHydraPendingIntentWhenEngineMissing(t *test
 		nil,
 		memberMgr,
 		nil,
-		hotstuff.NewGlobalOrderer(1, 50*time.Millisecond),
-		hotstuff.NewGlobalConfirmedMetrics(50*time.Millisecond),
+		mpa.NewGlobalOrderer(1, 50*time.Millisecond),
+		mpa.NewGlobalConfirmedMetrics(50*time.Millisecond),
 		nil,
 		hydraMgr,
 		nil,
-		&evolvbftAdaptiveRuntime{},
+		&seaRuntime{},
 		nil,
 		false,
 	)
@@ -2700,7 +2700,7 @@ func TestNewAdminHTTPServer_ConfiguresTimeouts(t *testing.T) {
 }
 
 func TestBuildAdminMux_HydraEndpointUsesCommittedConfigForCurrentAndHydraForHighestKnown(t *testing.T) {
-	engine := buildAdaptiveEngineForTest(t)
+	engine := buildSEAEngineForTest(t)
 	memberMgr := membership.NewMembershipManager(engine.GetCurrentValidatorSet().Validators)
 	validators := make(map[uint64]*hydra.Validator, len(engine.GetCurrentValidatorSet().Validators))
 	for id, v := range engine.GetCurrentValidatorSet().Validators {
@@ -2722,13 +2722,13 @@ func TestBuildAdminMux_HydraEndpointUsesCommittedConfigForCurrentAndHydraForHigh
 		&types.Keypair{PublicKey: engine.GetCurrentValidatorSet().Validators[0].PublicKey},
 		engine,
 		memberMgr,
-		[]*hotstuff.Engine{engine},
-		hotstuff.NewGlobalOrderer(1, 50*time.Millisecond),
-		hotstuff.NewGlobalConfirmedMetrics(50*time.Millisecond),
+		[]*mpa.Engine{engine},
+		mpa.NewGlobalOrderer(1, 50*time.Millisecond),
+		mpa.NewGlobalConfirmedMetrics(50*time.Millisecond),
 		nil,
 		hydraMgr,
 		nil,
-		&evolvbftAdaptiveRuntime{},
+		&seaRuntime{},
 		nil,
 		false,
 	)
@@ -2754,7 +2754,7 @@ func TestBuildAdminMux_HydraEndpointUsesCommittedConfigForCurrentAndHydraForHigh
 }
 
 func TestBuildAdminMux_HydraEndpointToleratesMissingHydraSubcomponents(t *testing.T) {
-	engine := buildAdaptiveEngineForTest(t)
+	engine := buildSEAEngineForTest(t)
 	memberMgr := membership.NewMembershipManager(engine.GetCurrentValidatorSet().Validators)
 	hydraMgr, err := hydra.NewHydraManager(0, map[uint64]*hydra.Validator{
 		0: {ID: 0, PublicKey: engine.GetCurrentValidatorSet().Validators[0].PublicKey, Power: 1, IsActive: true},
@@ -2770,13 +2770,13 @@ func TestBuildAdminMux_HydraEndpointToleratesMissingHydraSubcomponents(t *testin
 		&types.Keypair{PublicKey: engine.GetCurrentValidatorSet().Validators[0].PublicKey},
 		engine,
 		memberMgr,
-		[]*hotstuff.Engine{engine},
-		hotstuff.NewGlobalOrderer(1, 50*time.Millisecond),
-		hotstuff.NewGlobalConfirmedMetrics(50*time.Millisecond),
+		[]*mpa.Engine{engine},
+		mpa.NewGlobalOrderer(1, 50*time.Millisecond),
+		mpa.NewGlobalConfirmedMetrics(50*time.Millisecond),
 		nil,
 		hydraMgr,
 		nil,
-		&evolvbftAdaptiveRuntime{},
+		&seaRuntime{},
 		nil,
 		false,
 	)
@@ -2804,17 +2804,17 @@ func TestBuildAdminMux_HydraEndpointToleratesMissingHydraSubcomponents(t *testin
 }
 
 func TestBuildAdminMux_AdaptiveContextPostRoundTrips(t *testing.T) {
-	runtime := &evolvbftAdaptiveRuntime{}
-	engine := buildAdaptiveEngineForTest(t)
+	runtime := &seaRuntime{}
+	engine := buildSEAEngineForTest(t)
 	memberMgr := membership.NewMembershipManager(engine.GetCurrentValidatorSet().Validators)
 	handler := buildAdminMux(
 		0,
 		&types.Keypair{PublicKey: engine.GetCurrentValidatorSet().Validators[0].PublicKey},
 		engine,
 		memberMgr,
-		[]*hotstuff.Engine{engine},
-		hotstuff.NewGlobalOrderer(1, 50*time.Millisecond),
-		hotstuff.NewGlobalConfirmedMetrics(50*time.Millisecond),
+		[]*mpa.Engine{engine},
+		mpa.NewGlobalOrderer(1, 50*time.Millisecond),
+		mpa.NewGlobalConfirmedMetrics(50*time.Millisecond),
 		nil,
 		nil,
 		nil,
@@ -2833,29 +2833,29 @@ func TestBuildAdminMux_AdaptiveContextPostRoundTrips(t *testing.T) {
 
 	got := runtime.GetScenarioContext()
 	if got.HeterogeneityScore != 0.7 || got.ChurnRate != 0.2 || got.AdversaryScore != 0.4 || got.NetworkJitterMs != 15 || got.AILoadScore != 0.5 {
-		t.Fatalf("unexpected adaptive context after POST: %+v", got)
+		t.Fatalf("unexpected SEA context after POST: %+v", got)
 	}
 }
 
 func TestBuildAdminMux_AdaptiveGetReturnsTruthfulContractWithoutController(t *testing.T) {
-	runtime := &evolvbftAdaptiveRuntime{}
-	runtime.SetScenarioContext(adaptive.ScenarioContext{
+	runtime := &seaRuntime{}
+	runtime.SetScenarioContext(sea.ScenarioContext{
 		HeterogeneityScore: 0.6,
 		ChurnRate:          0.2,
 		AdversaryScore:     0.1,
 		NetworkJitterMs:    12,
 		AILoadScore:        0.4,
 	})
-	engine := buildAdaptiveEngineForTest(t)
+	engine := buildSEAEngineForTest(t)
 	memberMgr := membership.NewMembershipManager(engine.GetCurrentValidatorSet().Validators)
 	handler := buildAdminMux(
 		0,
 		&types.Keypair{PublicKey: engine.GetCurrentValidatorSet().Validators[0].PublicKey},
 		engine,
 		memberMgr,
-		[]*hotstuff.Engine{engine},
-		hotstuff.NewGlobalOrderer(1, 50*time.Millisecond),
-		hotstuff.NewGlobalConfirmedMetrics(50*time.Millisecond),
+		[]*mpa.Engine{engine},
+		mpa.NewGlobalOrderer(1, 50*time.Millisecond),
+		mpa.NewGlobalConfirmedMetrics(50*time.Millisecond),
 		nil,
 		nil,
 		nil,
@@ -2874,28 +2874,28 @@ func TestBuildAdminMux_AdaptiveGetReturnsTruthfulContractWithoutController(t *te
 	}
 
 	var body struct {
-		Enabled               bool                           `json:"enabled"`
-		SchemaVersion         string                         `json:"schema_version"`
-		Schema                map[string]any                 `json:"schema"`
-		HasLastDecision       bool                           `json:"has_last_decision"`
-		LastDecision          adaptive.Decision              `json:"last_decision"`
-		ClaimBoundary         string                         `json:"claim_boundary"`
-		OrganizationSemantics adaptive.OrganizationSemantics `json:"organization_semantics"`
-		Context               adaptive.ScenarioContext       `json:"context"`
+		Enabled               bool                      `json:"enabled"`
+		SchemaVersion         string                    `json:"schema_version"`
+		Schema                map[string]any            `json:"schema"`
+		HasLastDecision       bool                      `json:"has_last_decision"`
+		LastDecision          sea.Decision              `json:"last_decision"`
+		ClaimBoundary         string                    `json:"claim_boundary"`
+		OrganizationSemantics sea.OrganizationSemantics `json:"organization_semantics"`
+		Context               sea.ScenarioContext       `json:"context"`
 	}
 	if err := json.Unmarshal(resp.Body.Bytes(), &body); err != nil {
-		t.Fatalf("decode adaptive response: %v", err)
+		t.Fatalf("decode SEA response: %v", err)
 	}
 	if body.Enabled {
-		t.Fatalf("expected adaptive to report disabled when controller is nil")
+		t.Fatalf("expected SEA to report disabled when controller is nil")
 	}
-	if got := body.SchemaVersion; got != adaptive.SchemaVersion {
+	if got := body.SchemaVersion; got != sea.SchemaVersion {
 		t.Fatalf("unexpected schema version: %q", got)
 	}
-	if got := body.Schema["schema_version"]; got != adaptive.SchemaVersion {
+	if got := body.Schema["schema_version"]; got != sea.SchemaVersion {
 		t.Fatalf("expected schema snapshot to carry schema_version, got %v", got)
 	}
-	if got := body.Schema["decision_fields"]; !reflect.DeepEqual(normalizeJSONValue(got), normalizeJSONValue(adaptive.SchemaSnapshot()["decision_fields"])) {
+	if got := body.Schema["decision_fields"]; !reflect.DeepEqual(normalizeJSONValue(got), normalizeJSONValue(sea.SchemaSnapshot()["decision_fields"])) {
 		t.Fatalf("unexpected decision_fields snapshot: %v", got)
 	}
 	if got := body.Schema["admin_response_fields"]; !reflect.DeepEqual(normalizeJSONValue(got), normalizeJSONValue([]string{"enabled", "schema_version", "schema", "has_last_decision", "last_decision", "claim_boundary", "organization_semantics", "context"})) {
@@ -2904,14 +2904,14 @@ func TestBuildAdminMux_AdaptiveGetReturnsTruthfulContractWithoutController(t *te
 	if got := body.Schema["organization_semantics_fields"]; !reflect.DeepEqual(normalizeJSONValue(got), normalizeJSONValue([]string{"status", "claim_boundary"})) {
 		t.Fatalf("unexpected organization_semantics_fields snapshot: %v", got)
 	}
-	if got := body.Schema["decision_action_stage_fields"]; !reflect.DeepEqual(normalizeJSONValue(got), normalizeJSONValue(adaptive.SchemaSnapshot()["decision_action_stage_fields"])) {
+	if got := body.Schema["decision_action_stage_fields"]; !reflect.DeepEqual(normalizeJSONValue(got), normalizeJSONValue(sea.SchemaSnapshot()["decision_action_stage_fields"])) {
 		t.Fatalf("unexpected decision_action_stage_fields snapshot: %v", got)
 	}
-	if got := body.Schema["trace_fields"]; !reflect.DeepEqual(normalizeJSONValue(got), normalizeJSONValue(adaptive.SchemaSnapshot()["trace_fields"])) {
+	if got := body.Schema["trace_fields"]; !reflect.DeepEqual(normalizeJSONValue(got), normalizeJSONValue(sea.SchemaSnapshot()["trace_fields"])) {
 		t.Fatalf("unexpected trace_fields snapshot: %v", got)
 	}
 	if body.Context != runtime.GetScenarioContext() {
-		t.Fatalf("unexpected adaptive context: %+v", body.Context)
+		t.Fatalf("unexpected SEA context: %+v", body.Context)
 	}
 	if body.HasLastDecision {
 		t.Fatalf("expected has_last_decision=false when controller is nil")
@@ -2922,31 +2922,31 @@ func TestBuildAdminMux_AdaptiveGetReturnsTruthfulContractWithoutController(t *te
 	if !strings.Contains(body.ClaimBoundary, "sanitized SFAC actions") || !strings.Contains(body.ClaimBoundary, "not trust-estimator authority") {
 		t.Fatalf("unexpected claim_boundary: %q", body.ClaimBoundary)
 	}
-	if body.OrganizationSemantics.Status != adaptive.OrganizationSemanticsAbsent {
+	if body.OrganizationSemantics.Status != sea.OrganizationSemanticsAbsent {
 		t.Fatalf("expected organization semantics to be absent, got %+v", body.OrganizationSemantics)
 	}
 	if !strings.Contains(body.OrganizationSemantics.ClaimBoundary, "not equivalent to MOISE+ role decomposition") {
 		t.Fatalf("unexpected organization semantics boundary: %q", body.OrganizationSemantics.ClaimBoundary)
 	}
-	if !reflect.DeepEqual(body.LastDecision, adaptive.Decision{}) {
+	if !reflect.DeepEqual(body.LastDecision, sea.Decision{}) {
 		t.Fatalf("expected zero last decision when controller is nil, got %+v", body.LastDecision)
 	}
 }
 
 func TestBuildAdminMux_AdaptiveGetReturnsTruthfulContractBeforeFirstDecision(t *testing.T) {
-	engine := buildAdaptiveEngineForTest(t)
+	engine := buildSEAEngineForTest(t)
 	memberMgr := membership.NewMembershipManager(engine.GetCurrentValidatorSet().Validators)
-	runtime := &evolvbftAdaptiveRuntime{}
-	controller := adaptive.NewController(adaptive.Config{Enabled: true, Interval: time.Second}, runtime, runtime, adaptive.SafeBaselinePolicy{}, adaptive.DefaultGuardrails())
+	runtime := &seaRuntime{}
+	controller := sea.NewController(sea.Config{Enabled: true, Interval: time.Second}, runtime, runtime, sea.SafeBaselinePolicy{}, sea.DefaultGuardrails())
 
 	handler := buildAdminMux(
 		0,
 		&types.Keypair{PublicKey: engine.GetCurrentValidatorSet().Validators[0].PublicKey},
 		engine,
 		memberMgr,
-		[]*hotstuff.Engine{engine},
-		hotstuff.NewGlobalOrderer(1, 50*time.Millisecond),
-		hotstuff.NewGlobalConfirmedMetrics(50*time.Millisecond),
+		[]*mpa.Engine{engine},
+		mpa.NewGlobalOrderer(1, 50*time.Millisecond),
+		mpa.NewGlobalConfirmedMetrics(50*time.Millisecond),
 		nil,
 		nil,
 		controller,
@@ -2962,20 +2962,20 @@ func TestBuildAdminMux_AdaptiveGetReturnsTruthfulContractBeforeFirstDecision(t *
 	}
 
 	var body struct {
-		Enabled               bool                           `json:"enabled"`
-		SchemaVersion         string                         `json:"schema_version"`
-		Schema                map[string]any                 `json:"schema"`
-		HasLastDecision       bool                           `json:"has_last_decision"`
-		LastDecision          adaptive.Decision              `json:"last_decision"`
-		ClaimBoundary         string                         `json:"claim_boundary"`
-		OrganizationSemantics adaptive.OrganizationSemantics `json:"organization_semantics"`
-		Context               adaptive.ScenarioContext       `json:"context"`
+		Enabled               bool                      `json:"enabled"`
+		SchemaVersion         string                    `json:"schema_version"`
+		Schema                map[string]any            `json:"schema"`
+		HasLastDecision       bool                      `json:"has_last_decision"`
+		LastDecision          sea.Decision              `json:"last_decision"`
+		ClaimBoundary         string                    `json:"claim_boundary"`
+		OrganizationSemantics sea.OrganizationSemantics `json:"organization_semantics"`
+		Context               sea.ScenarioContext       `json:"context"`
 	}
 	if err := json.Unmarshal(resp.Body.Bytes(), &body); err != nil {
-		t.Fatalf("decode adaptive response: %v", err)
+		t.Fatalf("decode SEA response: %v", err)
 	}
 	if !body.Enabled {
-		t.Fatalf("expected adaptive to report enabled when controller is present")
+		t.Fatalf("expected SEA to report enabled when controller is present")
 	}
 	if body.HasLastDecision {
 		t.Fatalf("expected has_last_decision=false before first decision")
@@ -2983,34 +2983,34 @@ func TestBuildAdminMux_AdaptiveGetReturnsTruthfulContractBeforeFirstDecision(t *
 	if body.ClaimBoundary == "" {
 		t.Fatalf("expected claim_boundary to be present")
 	}
-	if body.OrganizationSemantics.Status != adaptive.OrganizationSemanticsAbsent {
+	if body.OrganizationSemantics.Status != sea.OrganizationSemanticsAbsent {
 		t.Fatalf("expected organization semantics to be absent before first decision, got %+v", body.OrganizationSemantics)
 	}
-	if !reflect.DeepEqual(body.LastDecision, adaptive.Decision{}) {
+	if !reflect.DeepEqual(body.LastDecision, sea.Decision{}) {
 		t.Fatalf("expected zero last decision before first tick, got %+v", body.LastDecision)
 	}
 }
 
 func TestBuildAdminMux_AdaptiveGetReturnsStageDecisionAndRedactedBoundary(t *testing.T) {
-	engine := buildAdaptiveEngineForTest(t)
+	engine := buildSEAEngineForTest(t)
 	memberMgr := membership.NewMembershipManager(engine.GetCurrentValidatorSet().Validators)
-	runtime := &evolvbftAdaptiveRuntime{}
-	runtime.SetScenarioContext(adaptive.ScenarioContext{
+	runtime := &seaRuntime{}
+	runtime.SetScenarioContext(sea.ScenarioContext{
 		HeterogeneityScore: 0.8,
 		ChurnRate:          0.3,
 		AdversaryScore:     0.2,
 		NetworkJitterMs:    18,
 		AILoadScore:        0.6,
 	})
-	controller := adaptive.NewController(adaptive.Config{Enabled: true, Interval: time.Second}, runtime, runtime, adaptive.SafeBaselinePolicy{}, adaptive.DefaultGuardrails())
-	decision := adaptive.Decision{
+	controller := sea.NewController(sea.Config{Enabled: true, Interval: time.Second}, runtime, runtime, sea.SafeBaselinePolicy{}, sea.DefaultGuardrails())
+	decision := sea.Decision{
 		Timestamp:  time.Unix(1710000000, 0).UTC(),
 		PolicyName: "safe-baseline",
-		Observation: adaptive.Observation{
+		Observation: sea.Observation{
 			ValidatorCount:     4,
 			CommitteeSize:      4,
 			PacemakerTimeoutMs: 1000,
-			Agents: []adaptive.AgentObservation{{
+			Agents: []sea.AgentObservation{{
 				InstanceID:                0,
 				Epoch:                     2,
 				ValidatorCount:            4,
@@ -3019,21 +3019,21 @@ func TestBuildAdminMux_AdaptiveGetReturnsStageDecisionAndRedactedBoundary(t *tes
 				MempoolMaxBatchTxs:        32,
 				MempoolProposalIntervalMs: 40,
 			}},
-			TrustSnapshots: []adaptive.TrustSnapshot{{
+			TrustSnapshots: []sea.TrustSnapshot{{
 				NodeID:             1,
 				SampleCount:        5,
 				SuccessRate:        0.8,
 				FailureProbability: 0.2,
 			}},
 		},
-		Candidate: adaptive.DecisionActionStage{
-			Action: adaptive.Action{
+		Candidate: sea.DecisionActionStage{
+			Action: sea.Action{
 				CommitteeSize:             5,
 				PacemakerTimeoutMs:        900,
 				MempoolMaxBatchTxs:        64,
 				MempoolProposalIntervalMs: 50,
 				Reason:                    "policy-proposal",
-				AgentActions: []adaptive.AgentAction{{
+				AgentActions: []sea.AgentAction{{
 					InstanceID:                0,
 					CommitteeSize:             5,
 					PacemakerTimeoutMs:        900,
@@ -3046,8 +3046,8 @@ func TestBuildAdminMux_AdaptiveGetReturnsStageDecisionAndRedactedBoundary(t *tes
 			BlockedFields: []string{"submit_join"},
 			Notes:         []string{"candidate-note"},
 		},
-		Governed: adaptive.DecisionActionStage{
-			Action: adaptive.Action{
+		Governed: sea.DecisionActionStage{
+			Action: sea.Action{
 				CommitteeSize:             4,
 				PacemakerTimeoutMs:        1000,
 				MempoolMaxBatchTxs:        48,
@@ -3058,8 +3058,8 @@ func TestBuildAdminMux_AdaptiveGetReturnsStageDecisionAndRedactedBoundary(t *tes
 			BlockedFields: []string{"committee_size"},
 			Notes:         []string{"governed-note"},
 		},
-		Masked: adaptive.DecisionActionStage{
-			Action: adaptive.Action{
+		Masked: sea.DecisionActionStage{
+			Action: sea.Action{
 				CommitteeSize:             4,
 				PacemakerTimeoutMs:        1100,
 				MempoolMaxBatchTxs:        48,
@@ -3068,8 +3068,8 @@ func TestBuildAdminMux_AdaptiveGetReturnsStageDecisionAndRedactedBoundary(t *tes
 			Present: true,
 			Mutated: true,
 		},
-		Applied: adaptive.DecisionActionStage{
-			Action: adaptive.Action{
+		Applied: sea.DecisionActionStage{
+			Action: sea.Action{
 				CommitteeSize:             4,
 				PacemakerTimeoutMs:        1100,
 				MempoolMaxBatchTxs:        48,
@@ -3082,23 +3082,23 @@ func TestBuildAdminMux_AdaptiveGetReturnsStageDecisionAndRedactedBoundary(t *tes
 		RoleRewards: map[string]float64{
 			"lane_tuner": 0.7,
 		},
-		Trace: adaptive.TraceStatus{
+		Trace: sea.TraceStatus{
 			Enabled:        true,
 			WriteFailed:    true,
 			CloseFailed:    false,
 			DroppedSamples: 2,
 		},
 	}
-	setAdaptiveControllerLastDecision(t, controller, decision)
+	setSEAControllerLastDecision(t, controller, decision)
 
 	handler := buildAdminMux(
 		0,
 		&types.Keypair{PublicKey: engine.GetCurrentValidatorSet().Validators[0].PublicKey},
 		engine,
 		memberMgr,
-		[]*hotstuff.Engine{engine},
-		hotstuff.NewGlobalOrderer(1, 50*time.Millisecond),
-		hotstuff.NewGlobalConfirmedMetrics(50*time.Millisecond),
+		[]*mpa.Engine{engine},
+		mpa.NewGlobalOrderer(1, 50*time.Millisecond),
+		mpa.NewGlobalConfirmedMetrics(50*time.Millisecond),
 		nil,
 		nil,
 		controller,
@@ -3114,28 +3114,28 @@ func TestBuildAdminMux_AdaptiveGetReturnsStageDecisionAndRedactedBoundary(t *tes
 	}
 
 	var body struct {
-		Enabled               bool                           `json:"enabled"`
-		SchemaVersion         string                         `json:"schema_version"`
-		Schema                map[string]any                 `json:"schema"`
-		HasLastDecision       bool                           `json:"has_last_decision"`
-		LastDecision          adaptive.Decision              `json:"last_decision"`
-		ClaimBoundary         string                         `json:"claim_boundary"`
-		OrganizationSemantics adaptive.OrganizationSemantics `json:"organization_semantics"`
-		Context               adaptive.ScenarioContext       `json:"context"`
+		Enabled               bool                      `json:"enabled"`
+		SchemaVersion         string                    `json:"schema_version"`
+		Schema                map[string]any            `json:"schema"`
+		HasLastDecision       bool                      `json:"has_last_decision"`
+		LastDecision          sea.Decision              `json:"last_decision"`
+		ClaimBoundary         string                    `json:"claim_boundary"`
+		OrganizationSemantics sea.OrganizationSemantics `json:"organization_semantics"`
+		Context               sea.ScenarioContext       `json:"context"`
 	}
 	if err := json.Unmarshal(resp.Body.Bytes(), &body); err != nil {
-		t.Fatalf("decode adaptive response: %v", err)
+		t.Fatalf("decode SEA response: %v", err)
 	}
 	if !body.Enabled {
-		t.Fatalf("expected adaptive to report enabled when controller is present")
+		t.Fatalf("expected SEA to report enabled when controller is present")
 	}
-	if got := body.SchemaVersion; got != adaptive.SchemaVersion {
+	if got := body.SchemaVersion; got != sea.SchemaVersion {
 		t.Fatalf("unexpected schema version: %q", got)
 	}
-	if got := body.Schema["schema_version"]; got != adaptive.SchemaVersion {
+	if got := body.Schema["schema_version"]; got != sea.SchemaVersion {
 		t.Fatalf("expected schema snapshot to carry schema_version, got %v", got)
 	}
-	if got := body.Schema["decision_fields"]; !reflect.DeepEqual(normalizeJSONValue(got), normalizeJSONValue(adaptive.SchemaSnapshot()["decision_fields"])) {
+	if got := body.Schema["decision_fields"]; !reflect.DeepEqual(normalizeJSONValue(got), normalizeJSONValue(sea.SchemaSnapshot()["decision_fields"])) {
 		t.Fatalf("unexpected decision_fields snapshot: %v", got)
 	}
 	if got := body.Schema["admin_response_fields"]; !reflect.DeepEqual(normalizeJSONValue(got), normalizeJSONValue([]string{"enabled", "schema_version", "schema", "has_last_decision", "last_decision", "claim_boundary", "organization_semantics", "context"})) {
@@ -3144,14 +3144,14 @@ func TestBuildAdminMux_AdaptiveGetReturnsStageDecisionAndRedactedBoundary(t *tes
 	if got := body.Schema["organization_semantics_fields"]; !reflect.DeepEqual(normalizeJSONValue(got), normalizeJSONValue([]string{"status", "claim_boundary"})) {
 		t.Fatalf("unexpected organization_semantics_fields snapshot: %v", got)
 	}
-	if got := body.Schema["decision_action_stage_fields"]; !reflect.DeepEqual(normalizeJSONValue(got), normalizeJSONValue(adaptive.SchemaSnapshot()["decision_action_stage_fields"])) {
+	if got := body.Schema["decision_action_stage_fields"]; !reflect.DeepEqual(normalizeJSONValue(got), normalizeJSONValue(sea.SchemaSnapshot()["decision_action_stage_fields"])) {
 		t.Fatalf("unexpected decision_action_stage_fields snapshot: %v", got)
 	}
-	if got := body.Schema["trace_fields"]; !reflect.DeepEqual(normalizeJSONValue(got), normalizeJSONValue(adaptive.SchemaSnapshot()["trace_fields"])) {
+	if got := body.Schema["trace_fields"]; !reflect.DeepEqual(normalizeJSONValue(got), normalizeJSONValue(sea.SchemaSnapshot()["trace_fields"])) {
 		t.Fatalf("unexpected trace_fields snapshot: %v", got)
 	}
 	if body.Context != runtime.GetScenarioContext() {
-		t.Fatalf("unexpected adaptive context: %+v", body.Context)
+		t.Fatalf("unexpected SEA context: %+v", body.Context)
 	}
 	if !body.HasLastDecision {
 		t.Fatalf("expected has_last_decision=true when controller has recorded a decision")
@@ -3159,7 +3159,7 @@ func TestBuildAdminMux_AdaptiveGetReturnsStageDecisionAndRedactedBoundary(t *tes
 	if body.ClaimBoundary == "" {
 		t.Fatalf("expected claim_boundary to be present")
 	}
-	if body.OrganizationSemantics.Status != adaptive.OrganizationSemanticsAbsent {
+	if body.OrganizationSemantics.Status != sea.OrganizationSemanticsAbsent {
 		t.Fatalf("expected organization semantics to remain absent with a recorded decision, got %+v", body.OrganizationSemantics)
 	}
 	if !strings.Contains(body.OrganizationSemantics.ClaimBoundary, "not equivalent to MOISE+ role decomposition") {
@@ -3186,17 +3186,17 @@ func TestBuildAdminMux_AdaptiveGetReturnsStageDecisionAndRedactedBoundary(t *tes
 }
 
 func TestBuildAdminMux_AdaptiveContextRejectsUnknownFields(t *testing.T) {
-	runtime := &evolvbftAdaptiveRuntime{}
-	engine := buildAdaptiveEngineForTest(t)
+	runtime := &seaRuntime{}
+	engine := buildSEAEngineForTest(t)
 	memberMgr := membership.NewMembershipManager(engine.GetCurrentValidatorSet().Validators)
 	handler := buildAdminMux(
 		0,
 		&types.Keypair{PublicKey: engine.GetCurrentValidatorSet().Validators[0].PublicKey},
 		engine,
 		memberMgr,
-		[]*hotstuff.Engine{engine},
-		hotstuff.NewGlobalOrderer(1, 50*time.Millisecond),
-		hotstuff.NewGlobalConfirmedMetrics(50*time.Millisecond),
+		[]*mpa.Engine{engine},
+		mpa.NewGlobalOrderer(1, 50*time.Millisecond),
+		mpa.NewGlobalConfirmedMetrics(50*time.Millisecond),
 		nil,
 		nil,
 		nil,
@@ -3211,8 +3211,8 @@ func TestBuildAdminMux_AdaptiveContextRejectsUnknownFields(t *testing.T) {
 	if resp.Code != http.StatusBadRequest {
 		t.Fatalf("expected POST /adaptive/context with unknown field to return 400, got %d", resp.Code)
 	}
-	if got := runtime.GetScenarioContext(); got != (adaptive.ScenarioContext{}) {
-		t.Fatalf("unexpected adaptive context after invalid POST: %+v", got)
+	if got := runtime.GetScenarioContext(); got != (sea.ScenarioContext{}) {
+		t.Fatalf("unexpected SEA context after invalid POST: %+v", got)
 	}
 }
 
@@ -3235,17 +3235,17 @@ func TestBuildAdminMux_AdaptiveContextRejectsInvalidValues(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			runtime := &evolvbftAdaptiveRuntime{}
-			engine := buildAdaptiveEngineForTest(t)
+			runtime := &seaRuntime{}
+			engine := buildSEAEngineForTest(t)
 			memberMgr := membership.NewMembershipManager(engine.GetCurrentValidatorSet().Validators)
 			handler := buildAdminMux(
 				0,
 				&types.Keypair{PublicKey: engine.GetCurrentValidatorSet().Validators[0].PublicKey},
 				engine,
 				memberMgr,
-				[]*hotstuff.Engine{engine},
-				hotstuff.NewGlobalOrderer(1, 50*time.Millisecond),
-				hotstuff.NewGlobalConfirmedMetrics(50*time.Millisecond),
+				[]*mpa.Engine{engine},
+				mpa.NewGlobalOrderer(1, 50*time.Millisecond),
+				mpa.NewGlobalConfirmedMetrics(50*time.Millisecond),
 				nil,
 				nil,
 				nil,
@@ -3257,10 +3257,10 @@ func TestBuildAdminMux_AdaptiveContextRejectsInvalidValues(t *testing.T) {
 			resp := httptest.NewRecorder()
 			handler.ServeHTTP(resp, newLoopbackAdminRequest(http.MethodPost, "/adaptive/context", strings.NewReader(tc.body)))
 			if resp.Code != http.StatusBadRequest {
-				t.Fatalf("expected invalid adaptive context to return 400, got %d", resp.Code)
+				t.Fatalf("expected invalid SEA context to return 400, got %d", resp.Code)
 			}
-			if got := runtime.GetScenarioContext(); got != (adaptive.ScenarioContext{}) {
-				t.Fatalf("unexpected adaptive context after invalid POST: %+v", got)
+			if got := runtime.GetScenarioContext(); got != (sea.ScenarioContext{}) {
+				t.Fatalf("unexpected SEA context after invalid POST: %+v", got)
 			}
 		})
 	}
@@ -3278,7 +3278,7 @@ func normalizeJSONValue(value any) any {
 	return out
 }
 
-func setAdaptiveControllerLastDecision(t *testing.T, controller *adaptive.Controller, decision adaptive.Decision) {
+func setSEAControllerLastDecision(t *testing.T, controller *sea.Controller, decision sea.Decision) {
 	t.Helper()
 	field := reflect.ValueOf(controller).Elem().FieldByName("last")
 	reflect.NewAt(field.Type(), unsafe.Pointer(field.UnsafeAddr())).Elem().Set(reflect.ValueOf(decision))
@@ -3334,7 +3334,7 @@ func makeManifestNodeForTest(t *testing.T, nodeID uint64) bootstrap.ManifestNode
 	}
 }
 
-func buildHydraInjectionEngineForTest(t *testing.T, pubKey types.PublicKey) *hotstuff.Engine {
+func buildHydraInjectionEngineForTest(t *testing.T, pubKey types.PublicKey) *mpa.Engine {
 	t.Helper()
 	validatorSet := types.NewValidatorSet(1, map[uint64]*types.Validator{
 		0: {ID: 0, PublicKey: pubKey, Power: 1, IsActive: true},
@@ -3346,7 +3346,7 @@ func buildHydraInjectionEngineForTest(t *testing.T, pubKey types.PublicKey) *hot
 	// These tests exercise the legacy installCommittedValidatorSet compatibility
 	// wrapper, not certified runtime startup. Keep the fixture explicit about
 	// that boundary so strict engines remain reserved for certified tests.
-	return hotstuff.NewLegacyExperimentEngineWithInstance(
+	return mpa.NewLegacyExperimentEngineWithInstance(
 		0,
 		&types.Keypair{PublicKey: pubKey, PrivateKey: types.PrivateKey(make([]byte, ed25519.PrivateKeySize))},
 		validatorSet,
@@ -3367,7 +3367,7 @@ func hydraTransitionCallbackPointer(hydraMgr *hydra.HydraManager) uintptr {
 	return atmValue.Pointer()
 }
 
-func hydraInjectionMempool(engine *hotstuff.Engine) *mempool.Mempool {
+func hydraInjectionMempool(engine *mpa.Engine) *mempool.Mempool {
 	if engine == nil {
 		return nil
 	}

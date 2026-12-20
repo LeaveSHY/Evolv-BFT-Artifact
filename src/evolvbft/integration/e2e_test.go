@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"evolvbft/evolvbft/adaptive"
+	"evolvbft/evolvbft/sea"
 	"evolvbft/evolvbft/consensus/gbc"
-	"evolvbft/evolvbft/consensus/hotstuff"
+	"evolvbft/evolvbft/consensus/mpa"
 )
 
 // TestE2E_EngineToGBCToController verifies the full pipeline:
@@ -28,12 +28,12 @@ func TestE2E_EngineToGBCToController(t *testing.T) {
 		globallyOrdered = ordered
 	})
 
-	// 2. Setup adaptive controller with safe-baseline policy
-	ctrlConfig := adaptive.Config{
+	// 2. Setup SEA controller with safe-baseline policy
+	ctrlConfig := sea.Config{
 		Enabled:  true,
 		Interval: 100 * time.Millisecond,
 	}
-	obs := adaptive.Observation{
+	obs := sea.Observation{
 		ValidatorCount:     numValidators,
 		CommitteeSize:      numValidators,
 		PacemakerTimeoutMs: 500,
@@ -42,10 +42,10 @@ func TestE2E_EngineToGBCToController(t *testing.T) {
 	}
 	mockObs := &mockObserver{obs: obs}
 	mockAct := &mockActuator{}
-	policy := adaptive.SafeBaselinePolicy{}
-	guardrails := adaptive.DefaultGuardrails()
+	policy := sea.SafeBaselinePolicy{}
+	guardrails := sea.DefaultGuardrails()
 
-	controller := adaptive.NewController(ctrlConfig, mockObs, mockAct, policy, guardrails)
+	controller := sea.NewController(ctrlConfig, mockObs, mockAct, policy, guardrails)
 
 	// 3. Simulate engine outputs from 4 instances (1 epoch)
 	localHeight := uint64(1)
@@ -102,11 +102,11 @@ func TestE2E_EngineToGBCToController(t *testing.T) {
 }
 
 // TestE2E_TrustFeaturesFlow verifies trust feature vectors flow from
-// reputation tracking through to the adaptive controller.
+// reputation tracking through to the SEA controller.
 func TestE2E_TrustFeaturesFlow(t *testing.T) {
-	cfg := hotstuff.DefaultReputationConfig()
+	cfg := mpa.DefaultReputationConfig()
 	cfg.LatencyWindowSize = 10 // Small window for test clarity
-	rep := hotstuff.NewLeaderReputation(cfg)
+	rep := mpa.NewLeaderReputation(cfg)
 
 	// Simulate honest node
 	for i := 0; i < 10; i++ {
@@ -146,8 +146,8 @@ func TestE2E_TrustFeaturesFlow(t *testing.T) {
 		t.Fatalf("Byzantine equivocation rate too low: %f", byzantine.EquivocationRate)
 	}
 
-	// Convert to TrustSnapshot for adaptive controller
-	snapshots := []adaptive.TrustSnapshot{
+	// Convert to TrustSnapshot for SEA controller
+	snapshots := []sea.TrustSnapshot{
 		{
 			NodeID:           1,
 			SuccessRate:      1.0 - honest.TimeoutRate,
@@ -185,16 +185,16 @@ func TestE2E_TrustFeaturesFlow(t *testing.T) {
 // TestE2E_SafetyFilterIntegration verifies the safety filter prevents
 // unsafe membership changes that would violate BFT quorum invariant.
 func TestE2E_SafetyFilterIntegration(t *testing.T) {
-	sf := adaptive.DefaultSafetyFilter()
+	sf := sea.DefaultSafetyFilter()
 
 	// Single-instance mode: 4 validators (minimum for f=1 BFT)
-	obs := adaptive.Observation{
+	obs := sea.Observation{
 		ValidatorCount: 4,
 		CommitteeSize:  4,
 	}
 
 	// Propose leaving (SubmitLeave=true), which would drop below 3f+1
-	action := adaptive.Action{
+	action := sea.Action{
 		CommitteeSize: 3,
 		SubmitLeave:   true,
 	}
@@ -212,15 +212,15 @@ func TestE2E_SafetyFilterIntegration(t *testing.T) {
 	}
 
 	// A tuning request without membership changes must pass on both instances.
-	obs2 := adaptive.Observation{
+	obs2 := sea.Observation{
 		ValidatorCount: 8,
-		Agents: []adaptive.AgentObservation{
+		Agents: []sea.AgentObservation{
 			{InstanceID: 0, ValidatorCount: 4, CommitteeSize: 4},
 			{InstanceID: 1, ValidatorCount: 4, CommitteeSize: 4},
 		},
 	}
-	action2 := adaptive.Action{
-		AgentActions: []adaptive.AgentAction{
+	action2 := sea.Action{
+		AgentActions: []sea.AgentAction{
 			{InstanceID: 0, CommitteeSize: 4},
 			{InstanceID: 1, CommitteeSize: 4},
 		},
@@ -235,21 +235,21 @@ func TestE2E_SafetyFilterIntegration(t *testing.T) {
 // --- Mock implementations ---
 
 type mockObserver struct {
-	obs adaptive.Observation
+	obs sea.Observation
 }
 
-func (m *mockObserver) Observe() adaptive.Observation {
+func (m *mockObserver) Observe() sea.Observation {
 	return m.obs
 }
 
 type mockActuator struct {
-	lastAction adaptive.Action
+	lastAction sea.Action
 }
 
-func (m *mockActuator) Apply(action adaptive.Action) error {
+func (m *mockActuator) Apply(action sea.Action) error {
 	m.lastAction = action
 	return nil
 }
 
-var _ adaptive.Observer = (*mockObserver)(nil)
-var _ adaptive.Actuator = (*mockActuator)(nil)
+var _ sea.Observer = (*mockObserver)(nil)
+var _ sea.Actuator = (*mockActuator)(nil)

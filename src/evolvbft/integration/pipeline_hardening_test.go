@@ -3,8 +3,8 @@ package integration
 import (
 	"testing"
 
-	"evolvbft/evolvbft/adaptive"
 	"evolvbft/evolvbft/consensus/gbc"
+	"evolvbft/evolvbft/sea"
 	"evolvbft/evolvbft/trust"
 )
 
@@ -40,7 +40,7 @@ func TestComputePhiRequiresCertifiedGBCBudgetInProduction(t *testing.T) {
 		InstanceID:         0,
 		ValidatorCount:     4,
 		FaultTolerance:     1,
-		CertifiedBudget:    adaptive.CertifiedFaultBudget{Value: 1, Version: 1},
+		CertifiedBudget:    sea.CertifiedFaultBudget{Value: 1, Version: 1},
 		CertifiedBudgetSet: true,
 	}})
 	pipe.mu.Lock()
@@ -63,7 +63,7 @@ func TestComputePhiUsesCertifiedGBCBudget(t *testing.T) {
 		InstanceID:         0,
 		ValidatorCount:     4,
 		FaultTolerance:     1,
-		CertifiedBudget:    adaptive.CertifiedFaultBudget{Value: 1, Version: 1},
+		CertifiedBudget:    sea.CertifiedFaultBudget{Value: 1, Version: 1},
 		CertifiedBudgetSet: true,
 	}})
 	pipe.mu.Lock()

@@ -74,34 +74,39 @@ func ParseEngineConfig(args []string) (*EngineConfig, error) {
 	fs.Uint64Var(&cfg.InitialValidators, "initial-validators", 3, "Initial validators in epoch 1")
 	fs.StringVar(&cfg.Peers, "peers", "", "Peer map: id=/ip4/host/tcp/port/p2p/PeerID,...")
 	fs.StringVar(&cfg.Manifest, "manifest", "", "Path to genesis manifest with stable validator identities")
-	fs.Uint64Var(&cfg.Instances, "instances", 10, "Number of consensus instances (M)")
+	fs.Uint64Var(&cfg.Instances, "instances", 10, "Number of MPA pipelines (K)")
 	fs.IntVar(&cfg.BatchTxs, "batch-txs", 4096, "Maximum transactions per proposal batch")
 	fs.IntVar(&cfg.TimeoutMs, "timeout-ms", 500, "Base timeout in milliseconds for pacemaker/orderer")
 	fs.IntVar(&cfg.InboundMsgQueue, "inbound-msg-queue", 8192, "Inbound consensus/global message queue capacity")
 	fs.IntVar(&cfg.InboundTxQueue, "inbound-tx-queue", 65536, "Inbound transaction queue capacity")
 	fs.IntVar(&cfg.OrdererPendingCap, "orderer-pending-cap", 65536, "Global orderer pending rank queue capacity")
 	fs.StringVar(&cfg.ConsensusTopic, "consensus-topic", "evolvbft-consensus", "Consensus topic name (prefix)")
-	fs.StringVar(&cfg.GBCStatePath, "gbc-state-path", "", "Durable append-only GBC state journal path (default data/gbc/node-<id>.state.jsonl)")
+	fs.StringVar(&cfg.GBCStatePath, "gbc-state-path", "", "Durable append-only GBC state journal path (default data/node-<id>/gbc/state.jsonl)")
 	fs.StringVar(&cfg.GBCAuthoritySeedPath, "gbc-authority-seed-path", "", "Optional operator-provisioned JSON array of selector-bound GBC StateSync authority seeds")
-	fs.StringVar(&cfg.ConsensusSafetyStateDir, "consensus-safety-state-dir", "", "Directory for per-lane durable HotStuff safety journals (default data/hotstuff/node-<id>)")
-	fs.StringVar(&cfg.ActivationStatePath, "activation-state-path", "", "Durable certified activation journal path (default data/activation/node-<id>.jsonl)")
+	fs.StringVar(&cfg.ConsensusSafetyStateDir, "consensus-safety-state-dir", "", "Directory for MPA safety journals (new nodes use data/node-<id>/mpa)")
+	fs.StringVar(&cfg.ActivationStatePath, "activation-state-path", "", "DMR activation journal (default data/node-<id>/activation/state.jsonl)")
 	fs.StringVar(&cfg.ActivationEvidencePath, "activation-evidence-path", "", "Operator-provisioned request-bound activation evidence directory; missing evidence freezes activation")
 	fs.StringVar(&cfg.StateSnapshotSourcePath, "state-snapshot-source", "", "Digest-addressed certified state snapshot source directory; missing source freezes activation")
-	fs.StringVar(&cfg.StateSnapshotStatePath, "state-snapshot-state-path", "", "Durable atomically installed state snapshot/receipt directory (default data/state-sync/node-<id>)")
+	fs.StringVar(&cfg.StateSnapshotStatePath, "state-snapshot-state-path", "", "Durable atomically installed state snapshot/receipt directory (default data/node-<id>/state-sync)")
 	fs.StringVar(&cfg.ConsensusSignerBundlePath, "consensus-signer-bundle", "", "Domain-specific successor signer bundle; absent bundle freezes reconfiguration")
-	fs.StringVar(&cfg.HandoffFenceStatePath, "handoff-fence-state-path", "", "Durable old-domain signer fence journal (default data/activation/node-<id>-handoff-fence.jsonl)")
+	fs.StringVar(&cfg.HandoffFenceStatePath, "handoff-fence-state-path", "", "DMR handover fence journal (default data/node-<id>/activation/handoff-fence.jsonl)")
 	fs.BoolVar(&cfg.ExperimentMode, "experiment-mode", false, "Enable legacy experiment-only bootstrap (manifest VRF/private compatibility); never valid for a certified deployment")
-	fs.BoolVar(&cfg.AdaptiveEnabled, "adaptive-enabled", false, "Enable adaptive MARL control plane")
-	fs.StringVar(&cfg.AdaptivePolicy, "adaptive-policy", "off", "Adaptive policy: off|safe-baseline|scripted|sfac|http|facmac-http")
-	fs.IntVar(&cfg.AdaptiveIntervalMs, "adaptive-interval-ms", 1000, "Adaptive control loop interval in milliseconds")
-	fs.StringVar(&cfg.AdaptiveScript, "adaptive-script", "", "Path to external scripted adaptive action JSON")
+	fs.BoolVar(&cfg.AdaptiveEnabled, "sea-enabled", false, "Enable Self-Evolving Adaptation (SEA)")
+	fs.StringVar(&cfg.AdaptivePolicy, "sea-policy", "off", "SEA policy (off, safe-baseline, scripted, sfac, http or facmac-http)")
+	fs.IntVar(&cfg.AdaptiveIntervalMs, "sea-interval-ms", 1000, "SEA control interval in milliseconds")
+	fs.StringVar(&cfg.AdaptiveScript, "sea-script", "", "Path to scripted SEA actions in JSON")
 	fs.StringVar(&cfg.ReferenceApplicationPath, "reference-application-config", "", "Signed reference business genesis and deterministic policy configuration")
 	fs.StringVar(&cfg.OriginalBatchConfigPath, "original-batch-config", "", "Signed fresh-history initial-configuration execution contract; successor execution contracts are required for migration")
-	fs.StringVar(&cfg.AdaptivePolicyURL, "adaptive-policy-url", "", "HTTP endpoint for external MARL/FACMAC policy inference")
-	fs.StringVar(&cfg.AdaptiveTracePath, "adaptive-trace-path", "", "Path to JSONL adaptive trajectory log for offline MARL training")
+	fs.StringVar(&cfg.AdaptivePolicyURL, "sea-policy-url", "", "HTTP endpoint for external SEA policy inference")
+	fs.StringVar(&cfg.AdaptiveTracePath, "sea-trace-path", "", "Path to the SEA trajectory log for offline training (JSONL)")
+	// Existing launch scripts use the same settings with an adaptive- prefix.
+	for _, suffix := range []string{"enabled", "policy", "interval-ms", "script", "policy-url", "trace-path"} {
+		option := fs.Lookup("sea-" + suffix)
+		fs.Var(option.Value, "adaptive-"+suffix, "Alias for -"+option.Name)
+	}
 	fs.BoolVar(&cfg.AdminPprofEnabled, "admin-pprof-enabled", false, "Expose pprof handlers on the admin API")
 	fs.StringVar(&cfg.AdminCapabilityPublicKeyPath, "admin-capability-public-key", "", "Operator Ed25519 public-key file required for signed remote admin mutations; without it mutations are loopback-only")
-	fs.StringVar(&cfg.AdminCapabilityReplayPath, "admin-capability-replay-state", "", "Durable consumed-capability journal; default data/admin/node-<id>-replay.jsonl when remote admin is enabled")
+	fs.StringVar(&cfg.AdminCapabilityReplayPath, "admin-capability-replay-state", "", "Durable consumed-capability journal; default data/node-<id>/admin/replay.jsonl when remote admin is enabled")
 	if err := fs.Parse(args); err != nil {
 		return nil, err
 	}
@@ -145,7 +150,7 @@ func ParseEngineConfig(args []string) (*EngineConfig, error) {
 		return nil, errors.New("consensus-topic must not be empty")
 	}
 	if cfg.AdaptiveIntervalMs <= 0 {
-		return nil, errors.New("adaptive-interval-ms must be greater than 0")
+		return nil, errors.New("sea-interval-ms must be greater than 0")
 	}
 	adaptivePolicy := strings.TrimSpace(cfg.AdaptivePolicy)
 	if adaptivePolicy == "" {
@@ -153,17 +158,17 @@ func ParseEngineConfig(args []string) (*EngineConfig, error) {
 	}
 	cfg.AdaptivePolicy = adaptivePolicy
 	if _, ok := allowedAdaptivePolicies[adaptivePolicy]; !ok {
-		return nil, fmt.Errorf("unsupported adaptive-policy %q", cfg.AdaptivePolicy)
+		return nil, fmt.Errorf("unsupported sea-policy %q", cfg.AdaptivePolicy)
 	}
 	if cfg.AdaptiveEnabled {
 		switch adaptivePolicy {
 		case "scripted":
 			if strings.TrimSpace(cfg.AdaptiveScript) == "" {
-				return nil, errors.New("adaptive-script must not be empty when adaptive-policy=scripted")
+				return nil, errors.New("sea-script must not be empty when sea-policy=scripted")
 			}
 		case "http", "facmac-http":
 			if strings.TrimSpace(cfg.AdaptivePolicyURL) == "" {
-				return nil, fmt.Errorf("adaptive-policy-url must not be empty when adaptive-policy=%s", adaptivePolicy)
+				return nil, fmt.Errorf("sea-policy-url must not be empty when sea-policy=%s", adaptivePolicy)
 			}
 		}
 	}

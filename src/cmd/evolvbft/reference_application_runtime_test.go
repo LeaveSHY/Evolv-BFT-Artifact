@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	"evolvbft/evolvbft/bootstrap"
-	"evolvbft/evolvbft/consensus/hotstuff"
+	"evolvbft/evolvbft/consensus/mpa"
 )
 
 func TestConfiguredReferenceRuntimeAuthenticatesGenesisAndExactContext(t *testing.T) {
@@ -18,7 +18,7 @@ func TestConfiguredReferenceRuntimeAuthenticatesGenesisAndExactContext(t *testin
 	actor := ed25519.NewKeyFromSeed(bytes.Repeat([]byte{62}, ed25519.SeedSize))
 	key := actor.Public().(ed25519.PublicKey)
 	manifest := &bootstrap.GenesisManifest{DeploymentAuthorities: []bootstrap.DeploymentAuthorityManifest{{KeyID: "operator", PublicKeyHex: hex.EncodeToString(operator.Public().(ed25519.PublicKey))}}}
-	genesis := referenceApplicationGenesis{Version: 1, DeploymentVersion: 4, ConfigVersion: 2, IssuerKeyID: "operator", Config: hotstuff.ReferenceConfig{Domain: 7, Selector: hotstuff.ReferencePayloadDigest([]byte("all-current-v1")), Detector: []byte("byte-sum-v1"), Width: 2, Threshold: 1, Genesis: []hotstuff.ReferenceLineage{{Group: 1, Device: 3, Credential: 1, Generation: 1}}, Users: []hotstuff.ReferenceUserKey{{Domain: 7, Group: 1, Device: 3, Credential: 1, Key: key}}, Groups: []hotstuff.ReferenceGroupAuthority{{Group: 1, Observer: 5, Adapter: 6, ObserverKey: key, AdapterKey: key, Policy: bytes.Repeat([]byte{5}, 32)}}, RecoveryKeys: []hotstuff.ReferenceRecoveryAuthority{{Group: 1, Device: 3, Key: key}}}}
+	genesis := referenceApplicationGenesis{Version: 1, DeploymentVersion: 4, ConfigVersion: 2, IssuerKeyID: "operator", Config: mpa.ReferenceConfig{Domain: 7, Selector: mpa.ReferencePayloadDigest([]byte("all-current-v1")), Detector: []byte("byte-sum-v1"), Width: 2, Threshold: 1, Genesis: []mpa.ReferenceLineage{{Group: 1, Device: 3, Credential: 1, Generation: 1}}, Users: []mpa.ReferenceUserKey{{Domain: 7, Group: 1, Device: 3, Credential: 1, Key: key}}, Groups: []mpa.ReferenceGroupAuthority{{Group: 1, Observer: 5, Adapter: 6, ObserverKey: key, AdapterKey: key, Policy: bytes.Repeat([]byte{5}, 32)}}, RecoveryKeys: []mpa.ReferenceRecoveryAuthority{{Group: 1, Device: 3, Key: key}}}}
 	genesis.Signature = ed25519.Sign(operator, referenceApplicationGenesisSigningBytes(genesis))
 	raw, _ := json.Marshal(genesis)
 	dir := t.TempDir()

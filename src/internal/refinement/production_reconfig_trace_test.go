@@ -11,25 +11,25 @@ import (
 	"strings"
 	"testing"
 
+	"evolvbft/evolvbft/consensus/dmr"
 	"evolvbft/evolvbft/consensus/gbc"
-	"evolvbft/evolvbft/consensus/hotstuff"
-	"evolvbft/evolvbft/consensus/reconfig"
+	"evolvbft/evolvbft/consensus/mpa"
 	"evolvbft/evolvbft/types"
 )
 
 func TestDecodeProductionExecutorReceiptSafetyTraceReadsDurableWAL(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "executor.wal")
-	store, err := hotstuff.NewFileReceiptStore(path)
+	store, err := mpa.NewFileReceiptStore(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	receipt := hotstuff.ExecutorReceipt{
-		FormatVersion: hotstuff.ExecutorReceiptFormatVersion,
+	receipt := mpa.ExecutorReceipt{
+		FormatVersion: mpa.ExecutorReceiptFormatVersion,
 		Rank:          1,
 		BlockHeight:   1,
 		BlockHash:     bytes.Repeat([]byte{0x41}, sha256.Size),
-		Status:        hotstuff.ReceiptCommitted,
-		Disposition:   hotstuff.ReceiptDispositionCommitted,
+		Status:        mpa.ReceiptCommitted,
+		Disposition:   mpa.ReceiptDispositionCommitted,
 	}
 	if err := store.AppendReceipt(receipt); err != nil {
 		t.Fatalf("append executor receipt: %v", err)
@@ -52,7 +52,7 @@ func TestDecodeProductionExecutorReceiptSafetyTraceReadsDurableWAL(t *testing.T)
 
 func TestDecodeProductionApplicationReceiptSafetyTraceReadsDurableWAL(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "application.wal")
-	application, err := hotstuff.NewFileDurableApplication(path)
+	application, err := mpa.NewFileDurableApplication(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +83,7 @@ func TestDecodeProductionApplicationReceiptSafetyTraceReadsDurableWAL(t *testing
 }
 
 func TestDecodeProductionStartupDecisionSafetyTraceReadsDurableWAL(t *testing.T) {
-	path, _ := writeProductionStartupDecisionWAL(t, 0x31, hotstuff.StartupDecisionFenced)
+	path, _ := writeProductionStartupDecisionWAL(t, 0x31, mpa.StartupDecisionFenced)
 	events, err := DecodeProductionStartupDecisionSafetyTraceV1(path, TraceSourceStartupDecisionV1)
 	if err != nil {
 		t.Fatalf("decode startup decision WAL: %v", err)
@@ -97,11 +97,11 @@ func TestDecodeProductionStartupDecisionSafetyTraceReadsDurableWAL(t *testing.T)
 	if err := events[0].Validate(); err != nil {
 		t.Fatalf("decoded event is not canonical: %v", err)
 	}
-	var record hotstuff.StartupDecisionRecordV1
+	var record mpa.StartupDecisionRecordV1
 	if err := json.Unmarshal(events[0].Payload, &record); err != nil {
 		t.Fatalf("decode startup decision event payload: %v", err)
 	}
-	if record.Disposition != hotstuff.StartupDecisionFenced || record.FenceCode == "" {
+	if record.Disposition != mpa.StartupDecisionFenced || record.FenceCode == "" {
 		t.Fatalf("decoded startup decision payload=%+v, want fenced record", record)
 	}
 	if _, err := (ProductionStartupDecisionSafetyTraceDecoderV1{}).DecodeCanonicalSafetyTrace(path, TraceSourceStartupDecisionV1); err != nil {
@@ -502,8 +502,8 @@ func TestDecodeProductionStateSnapshotSafetyTraceReadsAtomicSnapshot(t *testing.
 	payload := []byte("exact committed state snapshot")
 	oldDomain := types.SigningDomain{DeploymentVersion: 1, ConfigID: 10, Epoch: 10, Lane: 0}
 	newDomain := types.SigningDomain{DeploymentVersion: 1, ConfigID: 11, Epoch: 11, Lane: 0}
-	stateRoot := reconfig.StateSnapshotRoot(payload)
-	snapshot := reconfig.StateSnapshot{
+	stateRoot := dmr.StateSnapshotRoot(payload)
+	snapshot := dmr.StateSnapshot{
 		TransitionVersion: 2,
 		OldConfigID:       10,
 		NewConfigID:       11,
@@ -514,8 +514,8 @@ func TestDecodeProductionStateSnapshotSafetyTraceReadsAtomicSnapshot(t *testing.
 		NewDomain:         newDomain,
 		Payload:           payload,
 	}
-	digest := reconfig.StateSnapshotDigest(snapshot)
-	name, err := reconfig.StateSnapshotFilename(digest[:])
+	digest := dmr.StateSnapshotDigest(snapshot)
+	name, err := dmr.StateSnapshotFilename(digest[:])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -544,7 +544,7 @@ func TestDecodeProductionStateSnapshotSafetyTraceReadsAtomicSnapshot(t *testing.
 	if err := events[0].Validate(); err != nil {
 		t.Fatalf("decoded event is not canonical: %v", err)
 	}
-	var decoded reconfig.StateSnapshot
+	var decoded dmr.StateSnapshot
 	if err := json.Unmarshal(events[0].Payload, &decoded); err != nil {
 		t.Fatalf("decode state snapshot event payload: %v", err)
 	}
@@ -563,8 +563,8 @@ func TestDecodeProductionStateSnapshotSafetyTraceReadsV2Snapshot(t *testing.T) {
 	snapshot.SnapshotEnd = snapshot.CommittedHeight
 	snapshot.PredecessorPrefixDigest = bytes.Repeat([]byte{0x42}, sha256.Size)
 	snapshot.RequestID = bytes.Repeat([]byte{0x43}, sha256.Size)
-	digest := reconfig.StateSnapshotDigest(snapshot)
-	name, err := reconfig.StateSnapshotFilename(digest[:])
+	digest := dmr.StateSnapshotDigest(snapshot)
+	name, err := dmr.StateSnapshotFilename(digest[:])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -584,7 +584,7 @@ func TestDecodeProductionStateSnapshotSafetyTraceReadsV2Snapshot(t *testing.T) {
 	if len(events) != 1 || events[0].Kind != EventStateSyncVerified {
 		t.Fatalf("decoded events=%+v, want one V2 state-sync event", events)
 	}
-	var decoded reconfig.StateSnapshot
+	var decoded dmr.StateSnapshot
 	if err := json.Unmarshal(events[0].Payload, &decoded); err != nil {
 		t.Fatalf("decode V2 state snapshot event payload: %v", err)
 	}
@@ -595,8 +595,8 @@ func TestDecodeProductionStateSnapshotSafetyTraceReadsV2Snapshot(t *testing.T) {
 
 func TestDecodeProductionStateSnapshotSafetyTraceRejectsMalformedAndSubstitutedSnapshots(t *testing.T) {
 	snapshot := stateSnapshotForTraceTest()
-	digest := reconfig.StateSnapshotDigest(snapshot)
-	name, err := reconfig.StateSnapshotFilename(digest[:])
+	digest := dmr.StateSnapshotDigest(snapshot)
+	name, err := dmr.StateSnapshotFilename(digest[:])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -616,7 +616,7 @@ func TestDecodeProductionStateSnapshotSafetyTraceRejectsMalformedAndSubstitutedS
 		{name: "duplicate field", mutate: func(raw []byte) []byte { return appendJSONBeforeObjectEnd(raw, `,"transition_version":2`) }},
 		{name: "null field", mutate: func(raw []byte) []byte { return mutateProductionSnapshotFieldToNull(raw, "state_root") }},
 		{name: "invalid root", mutate: func(raw []byte) []byte {
-			var candidate reconfig.StateSnapshot
+			var candidate dmr.StateSnapshot
 			if err := json.Unmarshal(raw, &candidate); err != nil {
 				t.Fatalf("decode test snapshot: %v", err)
 			}
@@ -648,7 +648,7 @@ func TestDecodeProductionStateSnapshotSafetyTraceRejectsMalformedAndSubstitutedS
 func TestDecodeProductionConsensusSafetyTraceReadsDurableLockQCsAndDecisions(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "lane-0-safety.jsonl")
 	domain := types.SigningDomain{DeploymentVersion: 7, ConfigID: 1, Epoch: 1, Lane: 0}
-	store, err := hotstuff.NewFileConsensusSafetyStore(path)
+	store, err := mpa.NewFileConsensusSafetyStore(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -685,7 +685,7 @@ func TestDecodeProductionConsensusSafetyTraceReadsDurableLockQCsAndDecisions(t *
 			t.Fatalf("event %d is not canonical: %v", index, err)
 		}
 	}
-	var state hotstuff.ConsensusSafetyState
+	var state mpa.ConsensusSafetyState
 	if err := json.Unmarshal(events[2].Payload, &state); err != nil {
 		t.Fatalf("decode safety event payload: %v", err)
 	}
@@ -698,7 +698,7 @@ func TestDecodeProductionConsensusSafetyTraceReadsDurableLockQCsAndDecisions(t *
 }
 
 func TestDecodeProductionStartupDecisionSafetyTraceRejectsMalformedFrames(t *testing.T) {
-	path, payload := writeProductionStartupDecisionWAL(t, 0x41, hotstuff.StartupDecisionFenced)
+	path, payload := writeProductionStartupDecisionWAL(t, 0x41, mpa.StartupDecisionFenced)
 	lines := bytes.Split(payload, []byte{'\n'})
 	if len(lines) != 2 || len(lines[0]) == 0 || len(lines[1]) != 0 {
 		t.Fatalf("unexpected startup decision WAL framing: %q", payload)
@@ -798,7 +798,7 @@ func TestDecodeProductionStartupDecisionSafetyTraceRejectsMalformedFrames(t *tes
 }
 
 func TestDecodeProductionStartupDecisionSafetyTraceRejectsDuplicateAndConflictingHistory(t *testing.T) {
-	path, payload := writeProductionStartupDecisionWAL(t, 0x51, hotstuff.StartupDecisionFenced)
+	path, payload := writeProductionStartupDecisionWAL(t, 0x51, mpa.StartupDecisionFenced)
 	lines := bytes.Split(payload, []byte{'\n'})
 	var duplicate productionStartupDecisionFrameV1
 	if err := json.Unmarshal(lines[0], &duplicate); err != nil {
@@ -815,7 +815,7 @@ func TestDecodeProductionStartupDecisionSafetyTraceRejectsDuplicateAndConflictin
 		t.Fatal("duplicate startup decision record was accepted")
 	}
 
-	path, payload = writeProductionStartupDecisionWAL(t, 0x61, hotstuff.StartupDecisionFenced)
+	path, payload = writeProductionStartupDecisionWAL(t, 0x61, mpa.StartupDecisionFenced)
 	lines = bytes.Split(payload, []byte{'\n'})
 	var conflict productionStartupDecisionFrameV1
 	if err := json.Unmarshal(lines[0], &conflict); err != nil {
@@ -823,7 +823,7 @@ func TestDecodeProductionStartupDecisionSafetyTraceRejectsDuplicateAndConflictin
 	}
 	conflict.Sequence = 2
 	conflict.Record.InstalledRank++
-	conflict.Record.RecordDigest = hotstuff.ComputeStartupDecisionRecordDigest(conflict.Record)
+	conflict.Record.RecordDigest = mpa.ComputeStartupDecisionRecordDigest(conflict.Record)
 	conflictBytes := marshalProductionStartupDecisionFrameForTest(t, conflict)
 	conflictWAL := append(append([]byte(nil), payload[:len(payload)-1]...), conflictBytes...)
 	conflictWAL = append(conflictWAL, '\n')
@@ -850,7 +850,7 @@ func TestDecodeProductionActivationSafetyTraceReadsDurableWAL(t *testing.T) {
 	if err := events[0].Validate(); err != nil {
 		t.Fatalf("decoded event is not canonical: %v", err)
 	}
-	var record reconfig.ActivationRecord
+	var record dmr.ActivationRecord
 	if err := json.Unmarshal(events[0].Payload, &record); err != nil {
 		t.Fatalf("decode activation event payload: %v", err)
 	}
@@ -1118,21 +1118,21 @@ func TestDecodeProductionApplicationReceiptSafetyTraceRejectsReorderedAndInvalid
 	path = filepath.Join(t.TempDir(), "application-gap.wal")
 	firstBlock := types.Block{Height: 1, Hash: bytes.Repeat([]byte{0x70}, sha256.Size)}
 	secondBlock := types.Block{Height: 3, Hash: bytes.Repeat([]byte{0x71}, sha256.Size)}
-	first := hotstuff.ApplicationReceipt{
-		FormatVersion: hotstuff.ApplicationReceiptFormatVersion,
+	first := mpa.ApplicationReceipt{
+		FormatVersion: mpa.ApplicationReceiptFormatVersion,
 		Rank:          1,
 		BlockHeight:   firstBlock.Height,
 		BlockHash:     firstBlock.Hash,
-		Status:        hotstuff.ApplicationReceiptCommitted,
+		Status:        mpa.ApplicationReceiptCommitted,
 		PreStateRoot:  bytes.Repeat([]byte{0x62}, sha256.Size),
 		PostStateRoot: bytes.Repeat([]byte{0x63}, sha256.Size),
 	}.WithDigest()
-	third := hotstuff.ApplicationReceipt{
-		FormatVersion: hotstuff.ApplicationReceiptFormatVersion,
+	third := mpa.ApplicationReceipt{
+		FormatVersion: mpa.ApplicationReceiptFormatVersion,
 		Rank:          3,
 		BlockHeight:   secondBlock.Height,
 		BlockHash:     secondBlock.Hash,
-		Status:        hotstuff.ApplicationReceiptCommitted,
+		Status:        mpa.ApplicationReceiptCommitted,
 		PreStateRoot:  bytes.Repeat([]byte{0x64}, sha256.Size),
 		PostStateRoot: bytes.Repeat([]byte{0x65}, sha256.Size),
 	}.WithDigest()
@@ -1150,7 +1150,7 @@ func TestDecodeProductionApplicationReceiptSafetyTraceRejectsReorderedAndInvalid
 func writeProductionApplicationReceiptWAL(t *testing.T) (string, []byte) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "application.wal")
-	application, err := hotstuff.NewFileDurableApplication(path)
+	application, err := mpa.NewFileDurableApplication(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1348,10 +1348,10 @@ func marshalProductionApplicationReceiptFrameForTest(t *testing.T, frame product
 	return raw
 }
 
-func writeProductionStartupDecisionWAL(t *testing.T, vectorByte byte, disposition hotstuff.StartupDecisionDisposition) (string, []byte) {
+func writeProductionStartupDecisionWAL(t *testing.T, vectorByte byte, disposition mpa.StartupDecisionDisposition) (string, []byte) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "startup-decision.wal")
-	store, err := hotstuff.NewFileStartupDecisionStore(path)
+	store, err := mpa.NewFileStartupDecisionStore(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1366,9 +1366,9 @@ func writeProductionStartupDecisionWAL(t *testing.T, vectorByte byte, dispositio
 	return path, payload
 }
 
-func startupDecisionRecordForTest(vectorByte byte, disposition hotstuff.StartupDecisionDisposition) hotstuff.StartupDecisionRecordV1 {
-	record := hotstuff.StartupDecisionRecordV1{
-		FormatVersion:           hotstuff.StartupDecisionRecordFormatVersion,
+func startupDecisionRecordForTest(vectorByte byte, disposition mpa.StartupDecisionDisposition) mpa.StartupDecisionRecordV1 {
+	record := mpa.StartupDecisionRecordV1{
+		FormatVersion:           mpa.StartupDecisionRecordFormatVersion,
 		VectorDigest:            bytes.Repeat([]byte{vectorByte}, sha256.Size),
 		Disposition:             disposition,
 		FenceCode:               "test-fence",
@@ -1380,11 +1380,11 @@ func startupDecisionRecordForTest(vectorByte byte, disposition hotstuff.StartupD
 		ActivationHistoryDigest: bytes.Repeat([]byte{vectorByte + 4}, sha256.Size),
 		RecoveredAckDigest:      bytes.Repeat([]byte{vectorByte + 5}, sha256.Size),
 	}
-	if disposition == hotstuff.StartupDecisionReady {
+	if disposition == mpa.StartupDecisionReady {
 		record.FenceCode = ""
 		record.OrdererNextRank = 3
 	}
-	record.RecordDigest = hotstuff.ComputeStartupDecisionRecordDigest(record)
+	record.RecordDigest = mpa.ComputeStartupDecisionRecordDigest(record)
 	return record
 }
 
@@ -1406,7 +1406,7 @@ func marshalProductionStartupDecisionFrameForTest(t *testing.T, frame production
 func writeProductionActivationWAL(t *testing.T, records int) (string, []byte) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "activation.wal")
-	store, err := reconfig.NewFileActivationStore(path)
+	store, err := dmr.NewFileActivationStore(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1427,17 +1427,17 @@ func writeProductionActivationWAL(t *testing.T, records int) (string, []byte) {
 	return path, payload
 }
 
-func activationRecordForTest(transitionVersion uint64) reconfig.ActivationRecord {
+func activationRecordForTest(transitionVersion uint64) dmr.ActivationRecord {
 	newConfigID := transitionVersion + 1
 	domain := types.SigningDomain{DeploymentVersion: 1, ConfigID: newConfigID, Epoch: newConfigID, Lane: 0}
-	installed := reconfig.InstalledConfiguration{
+	installed := dmr.InstalledConfiguration{
 		Version: transitionVersion,
 		ID:      newConfigID,
 		Domain:  domain,
 		Members: []uint64{1},
-		Budget:  reconfig.CertifiedFaultBudget{Value: 0, Version: transitionVersion},
+		Budget:  dmr.CertifiedFaultBudget{Value: 0, Version: transitionVersion},
 	}
-	record := reconfig.ActivationRecord{
+	record := dmr.ActivationRecord{
 		FormatVersion:     2,
 		TransitionVersion: transitionVersion,
 		OldConfigID:       newConfigID - 1,
@@ -1468,10 +1468,10 @@ func marshalProductionActivationFrameForTest(t *testing.T, frame productionActiv
 	return raw
 }
 
-func stateSnapshotForTraceTest() reconfig.StateSnapshot {
+func stateSnapshotForTraceTest() dmr.StateSnapshot {
 	payload := []byte("exact committed state snapshot")
-	stateRoot := reconfig.StateSnapshotRoot(payload)
-	return reconfig.StateSnapshot{
+	stateRoot := dmr.StateSnapshotRoot(payload)
+	return dmr.StateSnapshot{
 		TransitionVersion: 2,
 		OldConfigID:       10,
 		NewConfigID:       11,

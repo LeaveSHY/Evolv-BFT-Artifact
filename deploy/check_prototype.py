@@ -12,13 +12,16 @@ CHECKS = {
     "types": {
         "TestGlobalRankAuthorityValidatesBijectionAndBounds": "MPA: global rank and bounds",
     },
-    "consensus/reconfig": {
+    "consensus/mpa": {
+        "TestGlobalOrderer_DeterministicOrdering": "MPA: deliver out-of-order arrivals in global rank order",
+    },
+    "consensus/dmr": {
         "TestCertifiedActivationCoordinatorRecoveryContinuesAfterHistoricalConsumers":
             "DMR: restore a successor configuration across pipelines",
         "TestCertifiedActivationCoordinatorRecoveryCompletionKeepsReleaseFenced":
             "DMR: keep voting disabled until recovery completes",
     },
-    "adaptive": {
+    "sea": {
         "TestAdditiveV1PaperExampleAndExactReplay": "SEA: replay feature contributions and score",
         "TestControllerTickAppliesSanitizedPolicyAction": "SEA: apply a constrained policy action",
         "TestTrustEstimateCannotLowerCertifiedFaultBudget": "SEA: preserve the certified fault bound",

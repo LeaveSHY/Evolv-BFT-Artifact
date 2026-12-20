@@ -14,7 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"evolvbft/evolvbft/consensus/hotstuff"
+	"evolvbft/evolvbft/consensus/mpa"
 )
 
 // Only submitted inputs awaiting an original result remain in memory. Evidence
@@ -61,7 +61,7 @@ func (c *cursorCompletionCollector) expire(all bool) int {
 	return len(c.pending)
 }
 
-func fetchCursorJSON(ctx context.Context, client *http.Client, endpoint, path string, cursor hotstuff.BatchCursor, maxBytes int64, value any) error {
+func fetchCursorJSON(ctx context.Context, client *http.Client, endpoint, path string, cursor mpa.BatchCursor, maxBytes int64, value any) error {
 	url := fmt.Sprintf("%s%s?rank=%d&position=%d", endpoint, path, cursor.Rank, cursor.Position)
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
@@ -81,16 +81,16 @@ func fetchCursorJSON(ctx context.Context, client *http.Client, endpoint, path st
 
 // First gather the small original attestations. Fetch a result body only once
 // its descriptor has enough independent witnesses, then verify the whole root.
-func (c *cursorCompletionCollector) collect(cursor hotstuff.BatchCursor) (hotstuff.OriginalBatchPage, error) {
+func (c *cursorCompletionCollector) collect(cursor mpa.BatchCursor) (mpa.OriginalBatchPage, error) {
 	type candidate struct {
-		descriptor hotstuff.BatchDescriptor
-		shares     map[uint64]hotstuff.OriginalBatchDone
+		descriptor mpa.BatchDescriptor
+		shares     map[uint64]mpa.OriginalBatchDone
 		sources    map[uint64]string
 	}
 	candidates := map[string]*candidate{}
 	retained := map[uint64]bool{}
 	for _, endpoint := range c.owner.endpoints {
-		var attestation hotstuff.OriginalBatchAttestation
+		var attestation mpa.OriginalBatchAttestation
 		if err := fetchCursorJSON(c.owner.ctx, c.owner.client, endpoint.URL, "/tx/batch-signature", cursor, 1<<20, &attestation); err != nil {
 			continue
 		}
@@ -107,20 +107,20 @@ func (c *cursorCompletionCollector) collect(cursor hotstuff.BatchCursor) (hotstu
 			retained[signer] = true
 			entry := candidates[id]
 			if entry == nil {
-				entry = &candidate{d, map[uint64]hotstuff.OriginalBatchDone{}, map[uint64]string{}}
+				entry = &candidate{d, map[uint64]mpa.OriginalBatchDone{}, map[uint64]string{}}
 				candidates[id] = entry
 			}
 			entry.shares[signer], entry.sources[signer] = share, endpoint.URL
 			if uint64(len(entry.shares)) < c.owner.verifier.WitnessThreshold() {
 				continue
 			}
-			shares := make([]hotstuff.OriginalBatchDone, 0, len(entry.shares))
+			shares := make([]mpa.OriginalBatchDone, 0, len(entry.shares))
 			for _, value := range entry.shares {
 				shares = append(shares, value)
 			}
 			sort.Slice(shares, func(i, j int) bool { return shares[i].Signature.SignerID < shares[j].Signature.SignerID })
 			for _, witness := range shares {
-				var page hotstuff.OriginalBatchPage
+				var page mpa.OriginalBatchPage
 				if fetchCursorJSON(c.owner.ctx, c.owner.client, entry.sources[witness.Signature.SignerID], "/tx/batch", cursor, maxConfirmationBytes, &page) != nil || !bytes.Equal(page.Descriptor.Digest(), d.Digest()) {
 					continue
 				}
@@ -131,10 +131,10 @@ func (c *cursorCompletionCollector) collect(cursor hotstuff.BatchCursor) (hotstu
 			}
 		}
 	}
-	return hotstuff.OriginalBatchPage{}, fmt.Errorf("original cursor witness threshold unavailable")
+	return mpa.OriginalBatchPage{}, fmt.Errorf("original cursor witness threshold unavailable")
 }
 
-func (c *cursorCompletionCollector) consume(page hotstuff.OriginalBatchPage) {
+func (c *cursorCompletionCollector) consume(page mpa.OriginalBatchPage) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	id := hex.EncodeToString(page.Descriptor.Digest())
@@ -149,7 +149,7 @@ func (c *cursorCompletionCollector) consume(page hotstuff.OriginalBatchPage) {
 		delete(c.pending, requestID)
 		c.pendingBytes -= len(task.input)
 		event := task.event
-		if !hotstuff.SuccessfulPayloadResult(result) {
+		if !mpa.SuccessfulPayloadResult(result) {
 			event.Kind, event.Failure = "confirmation-unobserved", "certified application outcome is not a successful payload effect"
 			c.owner.unobserved.Add(1)
 			_ = c.owner.journal.write(event)
@@ -185,7 +185,7 @@ func (c *cursorCompletionCollector) run() {
 					c.expire(true)
 					return
 				}
-				cursor = hotstuff.BatchCursor{Rank: cursor.Rank + 1}
+				cursor = mpa.BatchCursor{Rank: cursor.Rank + 1}
 			} else {
 				cursor = page.Descriptor.End
 			}

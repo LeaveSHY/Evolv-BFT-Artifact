@@ -21,9 +21,9 @@ import (
 	"strconv"
 	"strings"
 
+	"evolvbft/evolvbft/consensus/dmr"
 	"evolvbft/evolvbft/consensus/gbc"
-	"evolvbft/evolvbft/consensus/hotstuff"
-	"evolvbft/evolvbft/consensus/reconfig"
+	"evolvbft/evolvbft/consensus/mpa"
 	"evolvbft/evolvbft/types"
 )
 
@@ -35,32 +35,32 @@ const TraceSourceExecutorReceiptV1 TraceSourceV1 = "executor_receipt"
 // identity.
 const TraceSourceApplicationReceiptV1 TraceSourceV1 = "application_receipt"
 
-// productionExecutorReceiptFrameV1 mirrors hotstuff.executorReceiptFrame.
+// productionExecutorReceiptFrameV1 mirrors mpa.executorReceiptFrame.
 // Keeping this type private prevents the refinement package from becoming a
 // second persistence API.
 type productionExecutorReceiptFrameV1 struct {
-	Sequence    uint64                   `json:"sequence"`
-	Receipt     hotstuff.ExecutorReceipt `json:"receipt"`
-	ChecksumHex string                   `json:"checksum_hex"`
+	Sequence    uint64              `json:"sequence"`
+	Receipt     mpa.ExecutorReceipt `json:"receipt"`
+	ChecksumHex string              `json:"checksum_hex"`
 }
 
 type productionExecutorReceiptFramePayloadV1 struct {
-	Sequence uint64                   `json:"sequence"`
-	Receipt  hotstuff.ExecutorReceipt `json:"receipt"`
+	Sequence uint64              `json:"sequence"`
+	Receipt  mpa.ExecutorReceipt `json:"receipt"`
 }
 
 // productionApplicationReceiptFrameV1 mirrors the private durable-application
 // frame. The refinement reader owns no persistence state; it only validates
 // the durable bytes and emits canonical events.
 type productionApplicationReceiptFrameV1 struct {
-	Sequence    uint64                      `json:"sequence"`
-	Receipt     hotstuff.ApplicationReceipt `json:"receipt"`
-	ChecksumHex string                      `json:"checksum_hex"`
+	Sequence    uint64                 `json:"sequence"`
+	Receipt     mpa.ApplicationReceipt `json:"receipt"`
+	ChecksumHex string                 `json:"checksum_hex"`
 }
 
 type productionApplicationReceiptFramePayloadV1 struct {
-	Sequence uint64                      `json:"sequence"`
-	Receipt  hotstuff.ApplicationReceipt `json:"receipt"`
+	Sequence uint64                 `json:"sequence"`
+	Receipt  mpa.ApplicationReceipt `json:"receipt"`
 }
 
 // ErrUnknownProductionExecutorReceipt identifies a state-changing receipt
@@ -227,11 +227,11 @@ func decodeProductionStateSnapshotSafetyTraceV1(path string, source TraceSourceV
 	if err != nil {
 		return nil, fmt.Errorf("refinement: decode state snapshot: %w", err)
 	}
-	digest := reconfig.StateSnapshotDigest(snapshot)
+	digest := dmr.StateSnapshotDigest(snapshot)
 	if digest == ([digestSize]byte{}) {
 		return nil, errors.New("refinement: state snapshot digest is empty")
 	}
-	wantName, err := reconfig.StateSnapshotFilename(digest[:])
+	wantName, err := dmr.StateSnapshotFilename(digest[:])
 	if err != nil {
 		return nil, fmt.Errorf("refinement: state snapshot filename: %w", err)
 	}
@@ -257,46 +257,46 @@ func decodeProductionStateSnapshotSafetyTraceV1(path string, source TraceSourceV
 	return trace.Events(), nil
 }
 
-func decodeProductionStateSnapshotV1(raw []byte) (reconfig.StateSnapshot, [digestSize]byte, []byte, error) {
+func decodeProductionStateSnapshotV1(raw []byte) (dmr.StateSnapshot, [digestSize]byte, []byte, error) {
 	if len(raw) == 0 || len(bytes.TrimSpace(raw)) == 0 {
-		return reconfig.StateSnapshot{}, [digestSize]byte{}, nil, errors.New("source snapshot is empty")
+		return dmr.StateSnapshot{}, [digestSize]byte{}, nil, errors.New("source snapshot is empty")
 	}
 	canonical, err := canonicalJSON(raw)
 	if err != nil {
-		return reconfig.StateSnapshot{}, [digestSize]byte{}, nil, fmt.Errorf("non-canonical snapshot JSON: %w", err)
+		return dmr.StateSnapshot{}, [digestSize]byte{}, nil, fmt.Errorf("non-canonical snapshot JSON: %w", err)
 	}
 	fields, err := decodeTraceJSONObject(canonical, "state snapshot")
 	if err != nil {
-		return reconfig.StateSnapshot{}, [digestSize]byte{}, nil, err
+		return dmr.StateSnapshot{}, [digestSize]byte{}, nil, err
 	}
 	if err := validateProductionStateSnapshotFieldsV1(fields); err != nil {
-		return reconfig.StateSnapshot{}, [digestSize]byte{}, nil, err
+		return dmr.StateSnapshot{}, [digestSize]byte{}, nil, err
 	}
 	if err := requireTraceFields(fields,
 		"transition_version", "old_config_id", "new_config_id", "committed_height",
 		"state_root", "transition_digest", "old_domain", "new_domain", "payload",
 	); err != nil {
-		return reconfig.StateSnapshot{}, [digestSize]byte{}, nil, err
+		return dmr.StateSnapshot{}, [digestSize]byte{}, nil, err
 	}
 	for field := range fields {
 		if isJSONNull(fields[field]) {
-			return reconfig.StateSnapshot{}, [digestSize]byte{}, nil, fmt.Errorf("state snapshot field %q must not be null", field)
+			return dmr.StateSnapshot{}, [digestSize]byte{}, nil, fmt.Errorf("state snapshot field %q must not be null", field)
 		}
 	}
 
-	var snapshot reconfig.StateSnapshot
+	var snapshot dmr.StateSnapshot
 	if err := decodeTraceJSON(canonical, &snapshot, "state snapshot"); err != nil {
-		return reconfig.StateSnapshot{}, [digestSize]byte{}, nil, err
+		return dmr.StateSnapshot{}, [digestSize]byte{}, nil, err
 	}
 	canonicalSnapshot, err := json.Marshal(snapshot)
 	if err != nil {
-		return reconfig.StateSnapshot{}, [digestSize]byte{}, nil, fmt.Errorf("marshal canonical state snapshot: %w", err)
+		return dmr.StateSnapshot{}, [digestSize]byte{}, nil, fmt.Errorf("marshal canonical state snapshot: %w", err)
 	}
 	if !bytes.Equal(raw, canonicalSnapshot) {
-		return reconfig.StateSnapshot{}, [digestSize]byte{}, nil, errors.New("source snapshot bytes are not canonical")
+		return dmr.StateSnapshot{}, [digestSize]byte{}, nil, errors.New("source snapshot bytes are not canonical")
 	}
 	if err := snapshot.Validate(); err != nil {
-		return reconfig.StateSnapshot{}, [digestSize]byte{}, nil, fmt.Errorf("invalid state snapshot: %w", err)
+		return dmr.StateSnapshot{}, [digestSize]byte{}, nil, fmt.Errorf("invalid state snapshot: %w", err)
 	}
 	return snapshot, sha256.Sum256(canonicalSnapshot), canonicalSnapshot, nil
 }
@@ -321,14 +321,14 @@ func validateProductionStateSnapshotFieldsV1(fields map[string]json.RawMessage) 
 const TraceSourceConsensusSafetyV1 TraceSourceV1 = "consensus_safety"
 
 type productionConsensusSafetyFrameV1 struct {
-	Sequence    uint64                        `json:"sequence"`
-	State       hotstuff.ConsensusSafetyState `json:"state"`
-	ChecksumHex string                        `json:"checksum_hex"`
+	Sequence    uint64                   `json:"sequence"`
+	State       mpa.ConsensusSafetyState `json:"state"`
+	ChecksumHex string                   `json:"checksum_hex"`
 }
 
 type productionConsensusSafetyFramePayloadV1 struct {
-	Sequence uint64                        `json:"sequence"`
-	State    hotstuff.ConsensusSafetyState `json:"state"`
+	Sequence uint64                   `json:"sequence"`
+	State    mpa.ConsensusSafetyState `json:"state"`
 }
 
 // DecodeProductionConsensusSafetyTraceV1 reads every complete frame in the
@@ -525,7 +525,7 @@ func validateProductionConsensusSafetyStateFieldsV1(fields map[string]json.RawMe
 	return nil
 }
 
-func validateProductionConsensusSafetyStateV1(state hotstuff.ConsensusSafetyState) error {
+func validateProductionConsensusSafetyStateV1(state mpa.ConsensusSafetyState) error {
 	if state.FormatVersion != 1 {
 		return fmt.Errorf("unsupported consensus safety format %d", state.FormatVersion)
 	}
@@ -552,7 +552,7 @@ func validateProductionConsensusSafetyStateV1(state hotstuff.ConsensusSafetyStat
 		return errors.New("persisted QC views regress high/lock/commit order")
 	}
 	for name, statement := range map[string]struct {
-		record  *hotstuff.DurableSignedStatement
+		record  *mpa.DurableSignedStatement
 		purpose types.SigningPurpose
 	}{
 		"highest_signed_vote":     {state.HighestSignedVote, types.SigningPurposeVote},
@@ -593,14 +593,14 @@ func validateProductionConsensusSafetyQCV1(name string, qc *types.QuorumCertific
 }
 
 type productionConsensusSafetyTraceStateV1 struct {
-	previous *hotstuff.ConsensusSafetyState
+	previous *mpa.ConsensusSafetyState
 }
 
 func newProductionConsensusSafetyTraceStateV1() *productionConsensusSafetyTraceStateV1 {
 	return &productionConsensusSafetyTraceStateV1{}
 }
 
-func (state *productionConsensusSafetyTraceStateV1) apply(next hotstuff.ConsensusSafetyState) (EventKind, error) {
+func (state *productionConsensusSafetyTraceStateV1) apply(next mpa.ConsensusSafetyState) (EventKind, error) {
 	if state == nil {
 		return EventUnknownRejected, errors.New("nil consensus safety trace state")
 	}
@@ -628,8 +628,8 @@ func (state *productionConsensusSafetyTraceStateV1) apply(next hotstuff.Consensu
 			return EventUnknownRejected, errors.New("consensus safety journal regressed")
 		}
 		for name, pair := range map[string]struct {
-			previous *hotstuff.DurableSignedStatement
-			next     *hotstuff.DurableSignedStatement
+			previous *mpa.DurableSignedStatement
+			next     *mpa.DurableSignedStatement
 		}{
 			"vote":     {previous.HighestSignedVote, next.HighestSignedVote},
 			"proposal": {previous.HighestSignedProposal, next.HighestSignedProposal},
@@ -668,7 +668,7 @@ func (state *productionConsensusSafetyTraceStateV1) apply(next hotstuff.Consensu
 	return kind, nil
 }
 
-func productionConsensusSafetyStatementsMonotoneV1(previous, next *hotstuff.DurableSignedStatement) bool {
+func productionConsensusSafetyStatementsMonotoneV1(previous, next *mpa.DurableSignedStatement) bool {
 	if previous == nil {
 		return true
 	}
@@ -681,7 +681,7 @@ func productionConsensusSafetyStatementsMonotoneV1(previous, next *hotstuff.Dura
 	return true
 }
 
-func productionConsensusSafetyStatementChangedV1(previous, next *hotstuff.DurableSignedStatement) bool {
+func productionConsensusSafetyStatementChangedV1(previous, next *mpa.DurableSignedStatement) bool {
 	previousBytes, previousErr := json.Marshal(previous)
 	nextBytes, nextErr := json.Marshal(next)
 	return previousErr == nil && nextErr == nil && !bytes.Equal(previousBytes, nextBytes)
@@ -698,18 +698,18 @@ func productionConsensusSafetyQCChangedV1(previous, next *types.QuorumCertificat
 // path so copying evidence does not silently change the source identity.
 const TraceSourceStartupDecisionV1 TraceSourceV1 = "startup_decision"
 
-// productionStartupDecisionFrameV1 mirrors the private hotstuff startup
+// productionStartupDecisionFrameV1 mirrors the private MPA startup
 // decision frame. The refinement reader owns no persistence state; it only
 // authenticates the supplied bytes and emits canonical events.
 type productionStartupDecisionFrameV1 struct {
-	Sequence    uint64                           `json:"sequence"`
-	Record      hotstuff.StartupDecisionRecordV1 `json:"record"`
-	ChecksumHex string                           `json:"checksum_hex"`
+	Sequence    uint64                      `json:"sequence"`
+	Record      mpa.StartupDecisionRecordV1 `json:"record"`
+	ChecksumHex string                      `json:"checksum_hex"`
 }
 
 type productionStartupDecisionFramePayloadV1 struct {
-	Sequence uint64                           `json:"sequence"`
-	Record   hotstuff.StartupDecisionRecordV1 `json:"record"`
+	Sequence uint64                      `json:"sequence"`
+	Record   mpa.StartupDecisionRecordV1 `json:"record"`
 }
 
 // DecodeProductionStartupDecisionSafetyTraceV1 reads the complete durable
@@ -912,14 +912,14 @@ func validateProductionStartupDecisionRecordFieldsV1(fields map[string]json.RawM
 }
 
 type productionStartupDecisionTraceStateV1 struct {
-	recordsByVector map[string]hotstuff.StartupDecisionRecordV1
+	recordsByVector map[string]mpa.StartupDecisionRecordV1
 }
 
 func newProductionStartupDecisionTraceStateV1() *productionStartupDecisionTraceStateV1 {
-	return &productionStartupDecisionTraceStateV1{recordsByVector: make(map[string]hotstuff.StartupDecisionRecordV1)}
+	return &productionStartupDecisionTraceStateV1{recordsByVector: make(map[string]mpa.StartupDecisionRecordV1)}
 }
 
-func (state *productionStartupDecisionTraceStateV1) apply(record hotstuff.StartupDecisionRecordV1) error {
+func (state *productionStartupDecisionTraceStateV1) apply(record mpa.StartupDecisionRecordV1) error {
 	if state == nil {
 		return errors.New("nil startup decision trace state")
 	}
@@ -934,7 +934,7 @@ func (state *productionStartupDecisionTraceStateV1) apply(record hotstuff.Startu
 	return nil
 }
 
-func startupDecisionRecordJSONEqualV1(left, right hotstuff.StartupDecisionRecordV1) bool {
+func startupDecisionRecordJSONEqualV1(left, right mpa.StartupDecisionRecordV1) bool {
 	leftBytes, leftErr := json.Marshal(left)
 	rightBytes, rightErr := json.Marshal(right)
 	return leftErr == nil && rightErr == nil && bytes.Equal(leftBytes, rightBytes)
@@ -945,18 +945,18 @@ func startupDecisionRecordJSONEqualV1(left, right hotstuff.StartupDecisionRecord
 // so copying evidence does not silently change the source identity.
 const TraceSourceActivationV1 TraceSourceV1 = "activation"
 
-// productionActivationFrameV1 mirrors the private reconfig.activationFrame
+// productionActivationFrameV1 mirrors the private dmr.activationFrame
 // wire shape. The refinement reader owns no persistence state; it only
 // authenticates the supplied bytes and emits canonical events.
 type productionActivationFrameV1 struct {
-	Sequence    uint64                    `json:"sequence"`
-	Record      reconfig.ActivationRecord `json:"record"`
-	ChecksumHex string                    `json:"checksum_hex"`
+	Sequence    uint64               `json:"sequence"`
+	Record      dmr.ActivationRecord `json:"record"`
+	ChecksumHex string               `json:"checksum_hex"`
 }
 
 type productionActivationFramePayloadV1 struct {
-	Sequence uint64                    `json:"sequence"`
-	Record   reconfig.ActivationRecord `json:"record"`
+	Sequence uint64               `json:"sequence"`
+	Record   dmr.ActivationRecord `json:"record"`
 }
 
 // DecodeProductionActivationSafetyTraceV1 reads the complete durable
@@ -1154,14 +1154,14 @@ func validateProductionActivationRecordFieldsV1(fields map[string]json.RawMessag
 }
 
 type productionActivationTraceStateV1 struct {
-	previous *reconfig.ActivationRecord
+	previous *dmr.ActivationRecord
 }
 
 func newProductionActivationTraceStateV1() *productionActivationTraceStateV1 {
 	return &productionActivationTraceStateV1{}
 }
 
-func (state *productionActivationTraceStateV1) apply(record reconfig.ActivationRecord) error {
+func (state *productionActivationTraceStateV1) apply(record dmr.ActivationRecord) error {
 	if state == nil {
 		return errors.New("nil activation trace state")
 	}
@@ -1292,7 +1292,7 @@ func decodeProductionApplicationReceiptFrameV1(line []byte) (productionApplicati
 	if frame.Sequence == 0 {
 		return productionApplicationReceiptFrameV1{}, [digestSize]byte{}, errors.New("frame sequence is zero")
 	}
-	if frame.Receipt.FormatVersion != hotstuff.ApplicationReceiptFormatVersion {
+	if frame.Receipt.FormatVersion != mpa.ApplicationReceiptFormatVersion {
 		return productionApplicationReceiptFrameV1{}, [digestSize]byte{}, fmt.Errorf("unsupported application receipt format version %d", frame.Receipt.FormatVersion)
 	}
 	if frame.Receipt.Rank == 0 {
@@ -1302,11 +1302,11 @@ func decodeProductionApplicationReceiptFrameV1(line []byte) (productionApplicati
 		return productionApplicationReceiptFrameV1{}, [digestSize]byte{}, errors.New("application receipt has no block hash")
 	}
 	switch frame.Receipt.Status {
-	case hotstuff.ApplicationReceiptPrepared, hotstuff.ApplicationReceiptApplied, hotstuff.ApplicationReceiptCommitted, hotstuff.ApplicationReceiptRejected:
+	case mpa.ApplicationReceiptPrepared, mpa.ApplicationReceiptApplied, mpa.ApplicationReceiptCommitted, mpa.ApplicationReceiptRejected:
 	default:
 		return productionApplicationReceiptFrameV1{}, [digestSize]byte{}, fmt.Errorf("%w: status %q", ErrUnknownProductionApplicationReceipt, frame.Receipt.Status)
 	}
-	if len(frame.Receipt.ReceiptDigest) != digestSize || !bytes.Equal(frame.Receipt.ReceiptDigest, hotstuff.ComputeApplicationReceiptDigest(frame.Receipt)) {
+	if len(frame.Receipt.ReceiptDigest) != digestSize || !bytes.Equal(frame.Receipt.ReceiptDigest, mpa.ComputeApplicationReceiptDigest(frame.Receipt)) {
 		return productionApplicationReceiptFrameV1{}, [digestSize]byte{}, errors.New("application receipt digest does not match canonical receipt")
 	}
 	if len(frame.ChecksumHex) != digestSize*2 {
@@ -1342,16 +1342,16 @@ func validateProductionApplicationReceiptFieldsV1(fields map[string]json.RawMess
 }
 
 type productionApplicationReceiptTraceStateV1 struct {
-	receipts     map[uint64]hotstuff.ApplicationReceipt
+	receipts     map[uint64]mpa.ApplicationReceipt
 	expectedRank uint64
 	expectedSet  bool
 }
 
 func newProductionApplicationReceiptTraceStateV1() *productionApplicationReceiptTraceStateV1 {
-	return &productionApplicationReceiptTraceStateV1{receipts: make(map[uint64]hotstuff.ApplicationReceipt)}
+	return &productionApplicationReceiptTraceStateV1{receipts: make(map[uint64]mpa.ApplicationReceipt)}
 }
 
-func (state *productionApplicationReceiptTraceStateV1) apply(receipt hotstuff.ApplicationReceipt) error {
+func (state *productionApplicationReceiptTraceStateV1) apply(receipt mpa.ApplicationReceipt) error {
 	if state == nil {
 		return errors.New("nil application receipt trace state")
 	}
@@ -1366,12 +1366,12 @@ func (state *productionApplicationReceiptTraceStateV1) apply(receipt hotstuff.Ap
 			return fmt.Errorf("terminal application receipt at rank %d was replayed with a different receipt", receipt.Rank)
 		}
 		switch previous.Status {
-		case hotstuff.ApplicationReceiptPrepared:
-			if receipt.Status != hotstuff.ApplicationReceiptApplied && receipt.Status != hotstuff.ApplicationReceiptCommitted && receipt.Status != hotstuff.ApplicationReceiptRejected {
+		case mpa.ApplicationReceiptPrepared:
+			if receipt.Status != mpa.ApplicationReceiptApplied && receipt.Status != mpa.ApplicationReceiptCommitted && receipt.Status != mpa.ApplicationReceiptRejected {
 				return fmt.Errorf("application receipt rank %d has an invalid transition from %q to %q", receipt.Rank, previous.Status, receipt.Status)
 			}
-		case hotstuff.ApplicationReceiptApplied:
-			if receipt.Status != hotstuff.ApplicationReceiptCommitted && receipt.Status != hotstuff.ApplicationReceiptRejected {
+		case mpa.ApplicationReceiptApplied:
+			if receipt.Status != mpa.ApplicationReceiptCommitted && receipt.Status != mpa.ApplicationReceiptRejected {
 				return fmt.Errorf("application receipt rank %d has an invalid transition from %q to %q", receipt.Rank, previous.Status, receipt.Status)
 			}
 		default:
@@ -1402,18 +1402,18 @@ func (state *productionApplicationReceiptTraceStateV1) apply(receipt hotstuff.Ap
 	return nil
 }
 
-func applicationReceiptIdentityEqualV1(left, right hotstuff.ApplicationReceipt) bool {
+func applicationReceiptIdentityEqualV1(left, right mpa.ApplicationReceipt) bool {
 	return left.Rank == right.Rank && left.BlockHeight == right.BlockHeight && bytes.Equal(left.BlockHash, right.BlockHash) && bytes.Equal(left.PreStateRoot, right.PreStateRoot)
 }
 
-func applicationReceiptJSONEqualV1(left, right hotstuff.ApplicationReceipt) bool {
+func applicationReceiptJSONEqualV1(left, right mpa.ApplicationReceipt) bool {
 	leftBytes, leftErr := json.Marshal(left)
 	rightBytes, rightErr := json.Marshal(right)
 	return leftErr == nil && rightErr == nil && bytes.Equal(leftBytes, rightBytes)
 }
 
-func applicationReceiptTerminalV1(status hotstuff.ApplicationReceiptStatus) bool {
-	return status == hotstuff.ApplicationReceiptCommitted || status == hotstuff.ApplicationReceiptRejected
+func applicationReceiptTerminalV1(status mpa.ApplicationReceiptStatus) bool {
+	return status == mpa.ApplicationReceiptCommitted || status == mpa.ApplicationReceiptRejected
 }
 
 func decodeProductionExecutorReceiptSafetyTraceV1(path string, source TraceSourceV1) ([]CanonicalSafetyEventV1, error) {
@@ -1533,7 +1533,7 @@ func decodeProductionExecutorReceiptFrameV1(line []byte) (productionExecutorRece
 	if frame.Sequence == 0 {
 		return productionExecutorReceiptFrameV1{}, [digestSize]byte{}, errors.New("frame sequence is zero")
 	}
-	if frame.Receipt.FormatVersion != hotstuff.ExecutorReceiptFormatVersion && frame.Receipt.FormatVersion != hotstuff.ExecutorReceiptLegacyFormatVersion {
+	if frame.Receipt.FormatVersion != mpa.ExecutorReceiptFormatVersion && frame.Receipt.FormatVersion != mpa.ExecutorReceiptLegacyFormatVersion {
 		return productionExecutorReceiptFrameV1{}, [digestSize]byte{}, fmt.Errorf("unsupported executor receipt format version %d", frame.Receipt.FormatVersion)
 	}
 	if frame.Receipt.Rank == 0 {
@@ -1542,7 +1542,7 @@ func decodeProductionExecutorReceiptFrameV1(line []byte) (productionExecutorRece
 	if err := frame.Receipt.Validate(); err != nil {
 		return productionExecutorReceiptFrameV1{}, [digestSize]byte{}, fmt.Errorf("invalid executor receipt: %w", err)
 	}
-	if len(frame.Receipt.ReceiptDigest) != digestSize || !bytes.Equal(frame.Receipt.ReceiptDigest, hotstuff.ComputeExecutorReceiptDigest(frame.Receipt)) {
+	if len(frame.Receipt.ReceiptDigest) != digestSize || !bytes.Equal(frame.Receipt.ReceiptDigest, mpa.ComputeExecutorReceiptDigest(frame.Receipt)) {
 		return productionExecutorReceiptFrameV1{}, [digestSize]byte{}, errors.New("executor receipt digest does not match canonical receipt")
 	}
 	if len(frame.ChecksumHex) != digestSize*2 {
@@ -1578,16 +1578,16 @@ func validateProductionExecutorReceiptFieldsV1(fields map[string]json.RawMessage
 }
 
 type productionExecutorReceiptTraceStateV1 struct {
-	receipts     map[uint64]hotstuff.ExecutorReceipt
+	receipts     map[uint64]mpa.ExecutorReceipt
 	expectedRank uint64
 	expectedSet  bool
 }
 
 func newProductionExecutorReceiptTraceStateV1() *productionExecutorReceiptTraceStateV1 {
-	return &productionExecutorReceiptTraceStateV1{receipts: make(map[uint64]hotstuff.ExecutorReceipt)}
+	return &productionExecutorReceiptTraceStateV1{receipts: make(map[uint64]mpa.ExecutorReceipt)}
 }
 
-func (state *productionExecutorReceiptTraceStateV1) apply(receipt hotstuff.ExecutorReceipt) error {
+func (state *productionExecutorReceiptTraceStateV1) apply(receipt mpa.ExecutorReceipt) error {
 	if state == nil {
 		return errors.New("nil executor receipt trace state")
 	}
@@ -1603,17 +1603,17 @@ func (state *productionExecutorReceiptTraceStateV1) apply(receipt hotstuff.Execu
 		if bytes.Equal(previousBytes, receiptBytes) {
 			return fmt.Errorf("duplicate executor receipt at rank %d", receipt.Rank)
 		}
-		if previous.Status != hotstuff.ReceiptPrepared {
+		if previous.Status != mpa.ReceiptPrepared {
 			return fmt.Errorf("terminal executor receipt at rank %d was replayed with a different receipt", receipt.Rank)
 		}
 		if !executorReceiptIdentityEqualV1(previous, receipt) {
 			return fmt.Errorf("executor receipt rank %d conflicts with its prepared identity", receipt.Rank)
 		}
-		if receipt.Status != hotstuff.ReceiptPrepared && receipt.Status != hotstuff.ReceiptCommitted && receipt.Status != hotstuff.ReceiptRejected {
+		if receipt.Status != mpa.ReceiptPrepared && receipt.Status != mpa.ReceiptCommitted && receipt.Status != mpa.ReceiptRejected {
 			return fmt.Errorf("executor receipt rank %d has an invalid transition", receipt.Rank)
 		}
 		state.receipts[receipt.Rank] = receipt
-		if receipt.Status == hotstuff.ReceiptCommitted || receipt.Status == hotstuff.ReceiptRejected {
+		if receipt.Status == mpa.ReceiptCommitted || receipt.Status == mpa.ReceiptRejected {
 			state.expectedRank = receipt.Rank + 1
 			state.expectedSet = true
 		}
@@ -1628,13 +1628,13 @@ func (state *productionExecutorReceiptTraceStateV1) apply(receipt hotstuff.Execu
 		state.expectedSet = true
 	}
 	state.receipts[receipt.Rank] = receipt
-	if receipt.Status == hotstuff.ReceiptCommitted || receipt.Status == hotstuff.ReceiptRejected {
+	if receipt.Status == mpa.ReceiptCommitted || receipt.Status == mpa.ReceiptRejected {
 		state.expectedRank = receipt.Rank + 1
 	}
 	return nil
 }
 
-func executorReceiptIdentityEqualV1(left, right hotstuff.ExecutorReceipt) bool {
+func executorReceiptIdentityEqualV1(left, right mpa.ExecutorReceipt) bool {
 	return left.Rank == right.Rank && left.BlockHeight == right.BlockHeight && bytes.Equal(left.BlockHash, right.BlockHash) && bytes.Equal(left.PreStateRoot, right.PreStateRoot) && bytes.Equal(left.ValidatorDigest, right.ValidatorDigest) && bytes.Equal(left.InstalledDomainDigest, right.InstalledDomainDigest) && bytes.Equal(left.ActivationDigest, right.ActivationDigest) && bytes.Equal(left.ApplicationReceiptDigest, right.ApplicationReceiptDigest) && bytes.Equal(left.PostStateRoot, right.PostStateRoot) && receiptReconfigsJSONEqualV1(left.PendingReconfigs, right.PendingReconfigs)
 }
 

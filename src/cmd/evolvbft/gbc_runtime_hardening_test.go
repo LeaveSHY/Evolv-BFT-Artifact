@@ -6,10 +6,10 @@ import (
 	"encoding/hex"
 	"testing"
 
-	"evolvbft/evolvbft/adaptive"
 	"evolvbft/evolvbft/bootstrap"
 	"evolvbft/evolvbft/consensus/gbc"
 	"evolvbft/evolvbft/membership"
+	"evolvbft/evolvbft/sea"
 	"evolvbft/evolvbft/types"
 )
 
@@ -169,7 +169,7 @@ func TestInstallCommittedValidatorSetConsumesSignedRetirementCertificate(t *test
 }
 
 func TestInstallCommittedValidatorSetRejectsMissingDeploymentLedgerWhenRequested(t *testing.T) {
-	if err := installCommittedValidatorSet(&types.ValidatorSet{}, nil, nil, nil, nil, "", nil, (*adaptive.DeploymentFaultLedger)(nil)); err == nil {
+	if err := installCommittedValidatorSet(&types.ValidatorSet{}, nil, nil, nil, nil, "", nil, (*sea.DeploymentFaultLedger)(nil)); err == nil {
 		t.Fatal("production install boundary must freeze when the requested identity ledger is unavailable")
 	}
 }

@@ -16,11 +16,11 @@ import (
 	"sync"
 	"time"
 
-	"evolvbft/evolvbft/adaptive"
 	"evolvbft/evolvbft/bootstrap"
 	"evolvbft/evolvbft/consensus/gbc"
 	"evolvbft/evolvbft/crypto"
 	"evolvbft/evolvbft/network/libp2p"
+	"evolvbft/evolvbft/sea"
 	"evolvbft/evolvbft/types"
 	libp2pnetwork "github.com/libp2p/go-libp2p/core/network"
 )
@@ -783,12 +783,12 @@ func isGBCMember(nodeID uint64, members []uint64) bool {
 // bootstrap. Every data-plane instance starts with the same identity set in
 // this prototype; the ledger still records each logical pipeline separately so
 // overlap accounting remains explicit and cannot be replaced by a count.
-func buildDeploymentFaultLedger(manifest *bootstrap.GenesisManifest, validators map[uint64]*types.Validator, instances uint64, committee gbc.GBCCommitteeConfig) (adaptive.DeploymentFaultLedger, error) {
+func buildDeploymentFaultLedger(manifest *bootstrap.GenesisManifest, validators map[uint64]*types.Validator, instances uint64, committee gbc.GBCCommitteeConfig) (sea.DeploymentFaultLedger, error) {
 	if manifest == nil {
-		return adaptive.DeploymentFaultLedger{}, fmt.Errorf("cannot build deployment ledger without a genesis manifest")
+		return sea.DeploymentFaultLedger{}, fmt.Errorf("cannot build deployment ledger without a genesis manifest")
 	}
 	if len(validators) == 0 {
-		return adaptive.DeploymentFaultLedger{}, fmt.Errorf("cannot build deployment ledger without validators")
+		return sea.DeploymentFaultLedger{}, fmt.Errorf("cannot build deployment ledger without validators")
 	}
 	if instances == 0 {
 		instances = 1
@@ -797,37 +797,37 @@ func buildDeploymentFaultLedger(manifest *bootstrap.GenesisManifest, validators 
 	for _, id := range ids {
 		validator := validators[id]
 		if validator == nil || len(validator.PublicKey) != ed25519.PublicKeySize {
-			return adaptive.DeploymentFaultLedger{}, fmt.Errorf("validator %d lacks an authenticated public key", id)
+			return sea.DeploymentFaultLedger{}, fmt.Errorf("validator %d lacks an authenticated public key", id)
 		}
 	}
 	if err := committee.Validate(); err != nil {
-		return adaptive.DeploymentFaultLedger{}, fmt.Errorf("invalid deployment GBC committee: %w", err)
+		return sea.DeploymentFaultLedger{}, fmt.Errorf("invalid deployment GBC committee: %w", err)
 	}
 	certificate, err := manifest.BuildDeploymentFaultCertificate()
 	if err != nil {
-		return adaptive.DeploymentFaultLedger{}, fmt.Errorf("verify deployment fault certificate: %w", err)
+		return sea.DeploymentFaultLedger{}, fmt.Errorf("verify deployment fault certificate: %w", err)
 	}
 	if certificate.ConfigVersion != 1 {
-		return adaptive.DeploymentFaultLedger{}, fmt.Errorf("deployment fault certificate config version %d does not bind genesis config 1", certificate.ConfigVersion)
+		return sea.DeploymentFaultLedger{}, fmt.Errorf("deployment fault certificate config version %d does not bind genesis config 1", certificate.ConfigVersion)
 	}
 	if !uint64SlicesEqual(ids, certificate.GlobalIdentities) {
-		return adaptive.DeploymentFaultLedger{}, fmt.Errorf("runtime validator identities do not match the signed deployment certificate")
+		return sea.DeploymentFaultLedger{}, fmt.Errorf("runtime validator identities do not match the signed deployment certificate")
 	}
 	if certificate.GBCBudget != committee.Faults || !uint64SlicesEqual(certificate.GBCIdentities, committee.MemberIDs) {
-		return adaptive.DeploymentFaultLedger{}, fmt.Errorf("runtime GBC committee does not match the signed deployment certificate")
+		return sea.DeploymentFaultLedger{}, fmt.Errorf("runtime GBC committee does not match the signed deployment certificate")
 	}
 	if len(certificate.Pipelines) != int(instances) {
-		return adaptive.DeploymentFaultLedger{}, fmt.Errorf("signed deployment certificate has %d pipelines, runtime requested %d", len(certificate.Pipelines), instances)
+		return sea.DeploymentFaultLedger{}, fmt.Errorf("signed deployment certificate has %d pipelines, runtime requested %d", len(certificate.Pipelines), instances)
 	}
-	pipelines := make([]adaptive.PipelineIdentityRecord, 0, len(certificate.Pipelines))
+	pipelines := make([]sea.PipelineIdentityRecord, 0, len(certificate.Pipelines))
 	for expectedInstanceID, pipeline := range certificate.Pipelines {
 		if pipeline.InstanceID != uint64(expectedInstanceID) {
-			return adaptive.DeploymentFaultLedger{}, fmt.Errorf("signed pipeline records are not contiguous at instance %d", expectedInstanceID)
+			return sea.DeploymentFaultLedger{}, fmt.Errorf("signed pipeline records are not contiguous at instance %d", expectedInstanceID)
 		}
-		pipelines = append(pipelines, adaptive.PipelineIdentityRecord{
+		pipelines = append(pipelines, sea.PipelineIdentityRecord{
 			InstanceID: pipeline.InstanceID,
 			Members:    append([]uint64(nil), pipeline.MemberIDs...),
-			Budget: adaptive.CertifiedFaultBudget{
+			Budget: sea.CertifiedFaultBudget{
 				Value:           pipeline.Budget.Value,
 				Version:         pipeline.Budget.Version,
 				ProvenByzantine: append([]uint64(nil), pipeline.Budget.ProvenByzantine...),
@@ -836,19 +836,19 @@ func buildDeploymentFaultLedger(manifest *bootstrap.GenesisManifest, validators 
 	}
 	authorityKeys, err := manifest.BuildDeploymentAuthorityKeys()
 	if err != nil {
-		return adaptive.DeploymentFaultLedger{}, err
+		return sea.DeploymentFaultLedger{}, err
 	}
 	digest, err := hex.DecodeString(certificate.CanonicalDigestHex)
 	if err != nil {
-		return adaptive.DeploymentFaultLedger{}, fmt.Errorf("decode verified deployment certificate digest: %w", err)
+		return sea.DeploymentFaultLedger{}, fmt.Errorf("decode verified deployment certificate digest: %w", err)
 	}
-	ledger, err := adaptive.NewDeploymentFaultLedger(
+	ledger, err := sea.NewDeploymentFaultLedger(
 		pipelines,
 		certificate.GlobalBudget,
 		certificate.GBCIdentities,
 		certificate.GBCBudget,
 		certificate.ApplicationBudget,
-		adaptive.DeploymentFaultAuthority{
+		sea.DeploymentFaultAuthority{
 			DeploymentVersion: certificate.DeploymentVersion,
 			ConfigVersion:     certificate.ConfigVersion,
 			IssuerKeyID:       certificate.IssuerKeyID,
@@ -857,7 +857,7 @@ func buildDeploymentFaultLedger(manifest *bootstrap.GenesisManifest, validators 
 		},
 	)
 	if err != nil {
-		return adaptive.DeploymentFaultLedger{}, err
+		return sea.DeploymentFaultLedger{}, err
 	}
 	return ledger, nil
 }

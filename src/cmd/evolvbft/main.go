@@ -27,15 +27,15 @@ import (
 	"github.com/libp2p/go-libp2p/core/peer"
 	"go.dedis.ch/kyber/v3"
 
-	"evolvbft/evolvbft/adaptive"
 	"evolvbft/evolvbft/bootstrap"
+	"evolvbft/evolvbft/consensus/dmr"
 	"evolvbft/evolvbft/consensus/gbc"
-	"evolvbft/evolvbft/consensus/hotstuff"
-	"evolvbft/evolvbft/consensus/reconfig"
+	"evolvbft/evolvbft/consensus/mpa"
 	"evolvbft/evolvbft/crypto"
 	"evolvbft/evolvbft/hydra"
 	"evolvbft/evolvbft/membership"
 	"evolvbft/evolvbft/network/libp2p"
+	"evolvbft/evolvbft/sea"
 	"evolvbft/evolvbft/storage"
 	"evolvbft/evolvbft/trust"
 	"evolvbft/evolvbft/types"
@@ -309,7 +309,7 @@ func main() {
 	// second process cannot load the same prefixes into independent in-memory
 	// consumers and race the first process's append path.
 	stateRoot := filepath.Join("data", fmt.Sprintf("node-%d", cfg.NodeID))
-	stateLease, leaseErr := hotstuff.AcquireNodeStateLease(stateRoot, cfg.NodeID)
+	stateLease, leaseErr := mpa.AcquireNodeStateLease(stateRoot, cfg.NodeID)
 	if leaseErr != nil {
 		log.Fatalf("failed to acquire node state lease: %v", leaseErr)
 	}
@@ -328,7 +328,10 @@ func main() {
 		cfg.GBCAuthoritySeedPath = filepath.Join(stateRoot, "gbc", "authority-seeds.json")
 	}
 	if cfg.ConsensusSafetyStateDir == "" {
-		cfg.ConsensusSafetyStateDir = filepath.Join(stateRoot, "hotstuff")
+		cfg.ConsensusSafetyStateDir, err = defaultMPASafetyDir(stateRoot)
+		if err != nil {
+			log.Fatalf("Resolve MPA safety journals: %v", err)
+		}
 	}
 	if cfg.ActivationStatePath == "" {
 		cfg.ActivationStatePath = filepath.Join(stateRoot, "activation", "state.jsonl")
@@ -445,7 +448,7 @@ func main() {
 	if currentConfig == nil {
 		log.Fatal("initial membership configuration is unavailable")
 	}
-	var certifiedVotingGroup *hotstuff.CertifiedVotingGroup
+	var certifiedVotingGroup *mpa.CertifiedVotingGroup
 	if certifiedDeployment {
 		if currentConfig.ID != deploymentConfigVersion {
 			log.Fatal("initial membership does not match the certified configuration version")
@@ -453,7 +456,7 @@ func main() {
 		// Bind every strict lane to one process-wide group before any engine is
 		// constructed.  Startup preflight can therefore remain fully read-only;
 		// only the later commit may publish the recovered release state.
-		certifiedVotingGroup = hotstuff.NewCertifiedVotingGroup()
+		certifiedVotingGroup = mpa.NewCertifiedVotingGroup()
 	}
 	for i := uint64(0); i < cfg.Instances; i++ {
 		blockPath := filepath.Join(blockStateDir, fmt.Sprintf("lane-%d.wal", i))
@@ -474,43 +477,43 @@ func main() {
 		}
 	}()
 
-	outputChan := make(chan hotstuff.InstanceOutput, 4096)
+	outputChan := make(chan mpa.InstanceOutput, 4096)
 	barTimeout := time.Duration(cfg.TimeoutMs) * time.Millisecond
 	ordererPath := filepath.Join(stateRoot, "orderer", "state.jsonl")
-	ordererStore, err := hotstuff.NewFileGlobalOrdererStore(ordererPath)
+	ordererStore, err := mpa.NewFileGlobalOrdererStore(ordererPath)
 	if err != nil {
 		log.Fatalf("failed to recover global orderer WAL: %v", err)
 	}
 	// The ACK contract is fixed before WAL replay.  Production must never
 	// replay a legacy journal and tighten the requirement after the fact.
-	orderer, err := hotstuff.OpenGlobalOrderer(hotstuff.GlobalOrdererOptions{
+	orderer, err := mpa.OpenGlobalOrderer(mpa.GlobalOrdererOptions{
 		NumInstances:    cfg.Instances,
 		BarTimeout:      cfgTimeout(cfg),
 		MaxPending:      cfg.OrdererPendingCap,
 		Store:           ordererStore,
-		AckContractMode: hotstuff.AckContractDurableV3,
+		AckContractMode: mpa.AckContractDurableV3,
 	})
 	if err != nil {
 		log.Fatalf("failed to recover strict durable global orderer WAL: %v", err)
 	}
 	defer orderer.Stop()
-	var startupDecisionStore *hotstuff.FileStartupDecisionStore
+	var startupDecisionStore *mpa.FileStartupDecisionStore
 	startupPermitVerified := !certifiedDeployment
 	startupDecisionPersisted := false
 	startupCoordinatorRecovered := !certifiedDeployment
-	var startupVector hotstuff.StartupRecoveryVector
-	var startupReleasePermit hotstuff.StartupReleasePermit
+	var startupVector mpa.StartupRecoveryVector
+	var startupReleasePermit mpa.StartupReleasePermit
 	if certifiedDeployment {
-		startupDecisionStore, err = hotstuff.NewFileStartupDecisionStore(startupDecisionPath)
+		startupDecisionStore, err = mpa.NewFileStartupDecisionStore(startupDecisionPath)
 		if err != nil {
 			log.Fatalf("failed to recover startup decision journal: %v", err)
 		}
 	}
-	metricsCollector := hotstuff.NewGlobalConfirmedMetrics(barTimeout)
+	metricsCollector := mpa.NewGlobalConfirmedMetrics(barTimeout)
 	gbcLog := gbc.NewLog()
 	var gbcNode *gbc.Node
 	receiptPath := filepath.Join(stateRoot, "executor", "receipts.jsonl")
-	receiptStore, err := hotstuff.NewFileReceiptStore(receiptPath)
+	receiptStore, err := mpa.NewFileReceiptStore(receiptPath)
 	if err != nil {
 		log.Fatalf("failed to recover executor receipt journal: %v", err)
 	}
@@ -524,21 +527,21 @@ func main() {
 	// The constructor receives a non-nil sealed wrapper immediately.  The
 	// wrapper fails closed until the coordinator-backed implementation below is
 	// installed, so no ordered reconfiguration can race startup wiring.
-	var certifiedInstallationAuthority hotstuff.CertifiedInstallationAuthority
-	strictInstallationAuthority := hotstuff.CertifiedInstallationAuthority(func(block *types.Block, activationRank uint64, newValSet *types.ValidatorSet, transitions []*types.EpochTransition) error {
+	var certifiedInstallationAuthority mpa.CertifiedInstallationAuthority
+	strictInstallationAuthority := mpa.CertifiedInstallationAuthority(func(block *types.Block, activationRank uint64, newValSet *types.ValidatorSet, transitions []*types.EpochTransition) error {
 		if certifiedInstallationAuthority == nil {
-			return hotstuff.ErrCertifiedInstallationAuthorityRequired
+			return mpa.ErrCertifiedInstallationAuthorityRequired
 		}
 		return certifiedInstallationAuthority(block, activationRank, newValSet, transitions)
 	})
-	var exec *hotstuff.Executor
+	var exec *mpa.Executor
 	var applicationExecErr error
 	if originalApplication != nil {
-		exec, applicationExecErr = hotstuff.NewFreshBatchExecutor(memberMgr.GetCurrentConfig().ToValidatorSet(), receiptStore, originalApplication, strictInstallationAuthority)
+		exec, applicationExecErr = mpa.NewFreshBatchExecutor(memberMgr.GetCurrentConfig().ToValidatorSet(), receiptStore, originalApplication, strictInstallationAuthority)
 	} else if certifiedDeployment {
-		exec, applicationExecErr = hotstuff.NewMultiPipelineExecutor(currentConfig.ToValidatorSet(), receiptStore, durableApplication, genesisDomains, strictInstallationAuthority)
+		exec, applicationExecErr = mpa.NewMultiPipelineExecutor(currentConfig.ToValidatorSet(), receiptStore, durableApplication, genesisDomains, strictInstallationAuthority)
 	} else {
-		exec, applicationExecErr = hotstuff.NewProductionExecutor(memberMgr.GetCurrentConfig().ToValidatorSet(), receiptStore, durableApplication, strictInstallationAuthority)
+		exec, applicationExecErr = mpa.NewProductionExecutor(memberMgr.GetCurrentConfig().ToValidatorSet(), receiptStore, durableApplication, strictInstallationAuthority)
 	}
 	if applicationExecErr != nil {
 		log.Fatalf("failed to initialize production executor: %v", applicationExecErr)
@@ -546,7 +549,7 @@ func main() {
 	if exec.RecoveryFenced() {
 		log.Fatalf("executor receipt journal recovered in fenced state: %v", exec.RecoveryFenceError())
 	}
-	engines := make([]*hotstuff.Engine, 0, cfg.Instances)
+	engines := make([]*mpa.Engine, 0, cfg.Instances)
 	laneRegistries := make(map[uint64]*crypto.KeyRegistry, cfg.Instances)
 	laneSigners := make(map[uint64]crypto.ConsensusSigner, cfg.Instances)
 	var consensusSignerProvider crypto.ConsensusSignerProvider
@@ -563,7 +566,7 @@ func main() {
 	}
 
 	for i := uint64(0); i < cfg.Instances; i++ {
-		engineOpts := hotstuff.DefaultEngineOptions()
+		engineOpts := mpa.DefaultEngineOptions()
 		engineOpts.PacemakerTimeoutMs = int64(cfg.TimeoutMs)
 		engineOpts.ConsensusBuffer = cfg.InboundMsgQueue
 		engineOpts.Mempool.MaxBatchTxs = cfg.BatchTxs
@@ -583,9 +586,9 @@ func main() {
 			if safetyStateDir == "" {
 				safetyStateDir = cfg.ConsensusSafetyStateDir
 			}
-			safetyStore, safetyStoreErr := hotstuff.NewFileConsensusSafetyStore(filepath.Join(safetyStateDir, fmt.Sprintf("lane-%d-safety.jsonl", i)))
+			safetyStore, safetyStoreErr := mpa.NewFileConsensusSafetyStore(filepath.Join(safetyStateDir, fmt.Sprintf("lane-%d-safety.jsonl", i)))
 			if safetyStoreErr != nil {
-				log.Fatalf("Failed to initialize lane %d HotStuff safety journal: %v", i, safetyStoreErr)
+				log.Fatalf("Failed to initialize lane %d MPA safety journal: %v", i, safetyStoreErr)
 			}
 			engineOpts.ConsensusSafetyStore = safetyStore
 			engineOpts.AllowLegacyExperimentKeys = false
@@ -596,7 +599,7 @@ func main() {
 			// The compatibility runtime uses process-local safety state for timeout
 			// votes and view changes. This state is lost on restart.
 			engineOpts.AllowLegacyExperimentKeys = true
-			engineOpts.ConsensusSafetyStore = hotstuff.NewMemoryConsensusSafetyStore()
+			engineOpts.ConsensusSafetyStore = mpa.NewMemoryConsensusSafetyStore()
 		}
 		// Use the validator-set quorum on every lane. Committee sampling is disabled.
 		engineOpts.CommitteeSize = 0
@@ -605,9 +608,9 @@ func main() {
 			proposalIntervalMs = 1
 		}
 		engineOpts.Mempool.ProposalInterval = time.Duration(proposalIntervalMs) * time.Millisecond
-		engine := hotstuff.NewEngineWithInstanceAndOptions(cfg.NodeID, typesKp, memberMgr.GetCurrentConfig().ToValidatorSet(), net, stores[i], i, cfg.Instances, cfg.ConsensusTopic, outputChan, engineOpts)
+		engine := mpa.NewEngineWithInstanceAndOptions(cfg.NodeID, typesKp, memberMgr.GetCurrentConfig().ToValidatorSet(), net, stores[i], i, cfg.Instances, cfg.ConsensusTopic, outputChan, engineOpts)
 		if certifiedDeployment && !engine.ConsensusSafetyReady() {
-			log.Fatalf("Failed to recover lane %d HotStuff safety journal: %v", i, engine.ConsensusSafetyError())
+			log.Fatalf("Failed to recover lane %d MPA safety journal: %v", i, engine.ConsensusSafetyError())
 		}
 		if vrfPriv != nil {
 			engine.SetLocalVRFKeypair(vrfPriv, vrfPub)
@@ -695,13 +698,13 @@ func main() {
 			log.Printf("Certified GBC observer active: local node %d is read-only outside the committee", cfg.NodeID)
 		}
 	}
-	var deploymentLedger *adaptive.DeploymentFaultLedger
+	var deploymentLedger *sea.DeploymentFaultLedger
 	var deploymentLedgerErr error
 	var runtimeActivation *runtimeActivationAuthority
 	var recoveredSet *types.ValidatorSet
 	var recoveredDomains map[uint64]types.SigningDomain
-	var recoveredRecord reconfig.ClusterActivationRecord
-	var recoveredPermit reconfig.CertifiedInstallPermit
+	var recoveredRecord dmr.ClusterActivationRecord
+	var recoveredPermit dmr.CertifiedInstallPermit
 	var recovered bool
 	if manifest != nil && gbcSetupErr == nil {
 		ledger, ledgerBuildErr := buildDeploymentFaultLedger(manifest, initialValidators, cfg.Instances, gbcCommittee)
@@ -738,14 +741,14 @@ func main() {
 					if deploymentLedgerErr == nil {
 						// Cross-journal reconciliation is the final startup authority. It
 						// compares activation history, executor receipts, orderer ACKs,
-						// lane committed prefixes, HotStuff safety frames, and the GBC
+						// lane committed prefixes, MPA safety frames, and the GBC
 						// metadata prefix before any voting fence can be cleared.
 						activationHistory, historyErr := runtimeActivation.coordinator.DurableActivationHistory()
 						if historyErr != nil {
 							deploymentLedgerErr = fmt.Errorf("startup activation history reconciliation failed: %w", historyErr)
 						} else {
 							ordererSnapshot, ordererSnapshotErr := orderer.RecoverySnapshotWithError()
-							startupVector = hotstuff.StartupRecoveryVector{
+							startupVector = mpa.StartupRecoveryVector{
 								RequireComplete:    true,
 								RequireApplication: true,
 								ActivationHistory:  activationHistory,
@@ -827,12 +830,12 @@ func main() {
 								}
 							}
 							if deploymentLedgerErr == nil {
-								decision := hotstuff.ReconcileCertifiedStartup(startupVector)
+								decision := mpa.ReconcileCertifiedStartup(startupVector)
 								if decision.Ready && decision.RecoveredAck != nil {
 									if ackErr := orderer.Ack(*decision.RecoveredAck); ackErr != nil {
 										// A failed repair is itself durable evidence that this
 										// startup attempt must remain fenced.
-										fence := hotstuff.StartupRecoveryDecision{FenceCode: "startup.recovered-ack", Cause: ackErr}
+										fence := mpa.StartupRecoveryDecision{FenceCode: "startup.recovered-ack", Cause: ackErr}
 										if _, fenceErr := persistAndVerifyCertifiedStartupDecision(startupDecisionStore, startupVector, fence); fenceErr != nil {
 											deploymentLedgerErr = fmt.Errorf("startup recovered ACK failed (%v); unable to persist fence: %w", ackErr, fenceErr)
 										} else {
@@ -847,7 +850,7 @@ func main() {
 										if refreshedOrdererErr != nil {
 											deploymentLedgerErr = fmt.Errorf("startup orderer WAL reload after recovered ACK failed: %w", refreshedOrdererErr)
 										} else {
-											decision = hotstuff.ReconcileCertifiedStartup(startupVector)
+											decision = mpa.ReconcileCertifiedStartup(startupVector)
 										}
 									}
 								}
@@ -870,7 +873,7 @@ func main() {
 											deploymentLedgerErr = fmt.Errorf("startup cross-journal fence [%s]: %w", decision.FenceCode, decision.Cause)
 										} else {
 											startupPermitVerified = true
-											startupReleasePermit, permitErr = hotstuff.NewStartupReleasePermit(startupDecisionStore, startupVector)
+											startupReleasePermit, permitErr = mpa.NewStartupReleasePermit(startupDecisionStore, startupVector)
 											if permitErr != nil {
 												startupPermitVerified = false
 												deploymentLedgerErr = fmt.Errorf("construct durable startup release permit: %w", permitErr)
@@ -993,7 +996,7 @@ func main() {
 			}
 		}
 		sort.Slice(lanes, func(i, j int) bool { return lanes[i] < lanes[j] })
-		request, err := reconfig.BuildActivationRequest(block, activationRank, newValSet, transitions, lanes, oldMembers)
+		request, err := dmr.BuildActivationRequest(block, activationRank, newValSet, transitions, lanes, oldMembers)
 		if err != nil {
 			return err
 		}
@@ -1012,7 +1015,7 @@ func main() {
 		if gbcNode == nil {
 			return errors.New("dynamic activation blocked: independent GBC is unavailable")
 		}
-		return publishOrderedCheckpoint(gbcLog, gbcNode, false, hotstuff.InstanceOutput{
+		return publishOrderedCheckpoint(gbcLog, gbcNode, false, mpa.InstanceOutput{
 			Block:       block,
 			BlockHash:   block.Hash,
 			LocalHeight: block.Height,
@@ -1106,7 +1109,7 @@ func main() {
 		},
 	})
 
-	adaptiveRuntime := &evolvbftAdaptiveRuntime{
+	seaRT := &seaRuntime{
 		nodeID:           cfg.NodeID,
 		keypair:          typesKp,
 		engines:          engines,
@@ -1119,7 +1122,7 @@ func main() {
 		trustAgg:         trust.NewAggregator(),
 		trustDecay:       trust.NewTrustDecay(trust.DefaultDecayConfig()),
 		deploymentLedger: deploymentLedger,
-		ledgerAuthority: func() *adaptive.DeploymentFaultLedgerAuthority {
+		ledgerAuthority: func() *sea.DeploymentFaultLedgerAuthority {
 			if runtimeActivation == nil {
 				return nil
 			}
@@ -1141,7 +1144,7 @@ func main() {
 				for {
 					if err := orderer.SubmitCommitted(out); err == nil {
 						break
-					} else if errors.Is(err, hotstuff.ErrGlobalOrdererPendingLimit) {
+					} else if errors.Is(err, mpa.ErrGlobalOrdererPendingLimit) {
 						time.Sleep(10 * time.Millisecond)
 						continue
 					} else {
@@ -1169,7 +1172,7 @@ func main() {
 				// The strict orderer remains single-in-flight while the barrier waits.
 				appliedOut, applyErr := applyOrderedOutput(out, exec)
 				if applyErr != nil {
-					if errors.Is(applyErr, hotstuff.ErrOrderedBlockOutsideInstalledDomain) && out.Block != nil {
+					if errors.Is(applyErr, mpa.ErrOrderedBlockOutsideInstalledDomain) && out.Block != nil {
 						// Persist the predecessor tail as an application no-op before
 						// acknowledging the rank. Its receipt binds the canonical no-op
 						// hash, while the acknowledgement retains the committed hash.
@@ -1187,15 +1190,15 @@ func main() {
 						}
 						continue
 					}
-					class := reconfig.Classify(applyErr)
+					class := dmr.Classify(applyErr)
 					switch class {
-					case reconfig.TransientUnavailable:
+					case dmr.TransientUnavailable:
 						if retryErr := orderer.RetryTransient(delivery, applyErr); retryErr != nil {
 							_ = orderer.FenceRecovery(delivery, retryErr)
 							return
 						}
 						continue
-					case reconfig.DeterministicReject:
+					case dmr.DeterministicReject:
 						ack, buildErr := buildDurableOrderedAck(delivery, out, exec, nil)
 						if buildErr != nil {
 							_ = orderer.FenceRecovery(delivery, buildErr)
@@ -1225,7 +1228,7 @@ func main() {
 						return
 					}
 				}
-				ack, ackBuildErr := buildDurableOrderedAck(delivery, appliedOut, exec, func() (*reconfig.CertifiedActivationCoordinator, error) {
+				ack, ackBuildErr := buildDurableOrderedAck(delivery, appliedOut, exec, func() (*dmr.CertifiedActivationCoordinator, error) {
 					if runtimeActivation == nil || runtimeActivation.coordinator == nil {
 						return nil, errors.New("activation ACK metadata requires the certified coordinator")
 					}
@@ -1250,7 +1253,7 @@ func main() {
 				// this point therefore redelivers the rank instead of exposing an
 				// externally visible output that the journal does not contain.
 				metricsCollector.ObserveGlobalConfirmed(appliedOut, time.Now())
-				adaptiveRuntime.recordOrderedOutput(appliedOut)
+				seaRT.recordOrderedOutput(appliedOut)
 				if payload, err := json.Marshal(appliedOut); err == nil {
 					_ = net.PublishGlobal(cfg.ConsensusTopic, payload)
 				}
@@ -1262,11 +1265,11 @@ func main() {
 			go engine.Start()
 		}
 	}
-	adaptiveController := buildAdaptiveController(cfg, adaptiveRuntime)
-	if adaptiveController != nil && startupReady {
-		adaptiveRuntime.ctrl = adaptiveController // back-reference for epoch gate
-		adaptiveController.Start()
-		defer adaptiveController.Stop()
+	seaController := buildSEAController(cfg, seaRT)
+	if seaController != nil && startupReady {
+		seaRT.ctrl = seaController // back-reference for epoch gate
+		seaController.Start()
+		defer seaController.Stop()
 	}
 
 	if startupReady {
@@ -1290,7 +1293,7 @@ func main() {
 		log.Fatal(err)
 	}
 	if startupReady {
-		go startAdminServer(cfg.HTTPListenAddr, cfg.HTTPPort, cfg.NodeID, typesKp, engines[0], memberMgr, engines, orderer, metricsCollector, net, hydraMgr, adaptiveController, adaptiveRuntime, gbcReadPath, cfg.AdminPprofEnabled, adminAuthorizer, originalRuntime)
+		go startAdminServer(cfg.HTTPListenAddr, cfg.HTTPPort, cfg.NodeID, typesKp, engines[0], memberMgr, engines, orderer, metricsCollector, net, hydraMgr, seaController, seaRT, gbcReadPath, cfg.AdminPprofEnabled, adminAuthorizer, originalRuntime)
 	} else {
 		log.Printf("Warning: admin mutation server remains stopped while certified startup is fenced")
 	}
@@ -1412,13 +1415,13 @@ func hasInstancesFlag(args []string) bool {
 }
 
 const (
-	adminMaxTxBodyBytes              = 1 << 20
-	adminMaxAdaptiveContextBodyBytes = 8 << 10
-	maxScenarioJitterMs              = 60000
-	adminReadHeaderTimeout           = 5 * time.Second
-	adminReadTimeout                 = 10 * time.Second
-	adminWriteTimeout                = 15 * time.Second
-	adminIdleTimeout                 = 60 * time.Second
+	adminMaxTxBodyBytes         = 1 << 20
+	adminMaxSEAContextBodyBytes = 8 << 10
+	maxScenarioJitterMs         = 60000
+	adminReadHeaderTimeout      = 5 * time.Second
+	adminReadTimeout            = 10 * time.Second
+	adminWriteTimeout           = 15 * time.Second
+	adminIdleTimeout            = 60 * time.Second
 )
 
 func methodGuard(method string, next http.HandlerFunc) http.HandlerFunc {
@@ -1431,7 +1434,7 @@ func methodGuard(method string, next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-func validateScenarioContext(ctx adaptive.ScenarioContext) error {
+func validateScenarioContext(ctx sea.ScenarioContext) error {
 	scores := []struct {
 		name  string
 		value float64
@@ -1501,14 +1504,14 @@ func rejectDuplicateScenarioContextKeys(raw []byte) error {
 	return nil
 }
 
-func decodeScenarioContext(body io.Reader) (adaptive.ScenarioContext, error) {
-	const maxDuplicateCheckBytes = adminMaxAdaptiveContextBodyBytes + 1
+func decodeScenarioContext(body io.Reader) (sea.ScenarioContext, error) {
+	const maxDuplicateCheckBytes = adminMaxSEAContextBodyBytes + 1
 	rawBody, err := io.ReadAll(io.LimitReader(body, maxDuplicateCheckBytes))
 	if err != nil {
-		return adaptive.ScenarioContext{}, err
+		return sea.ScenarioContext{}, err
 	}
 	if err := rejectDuplicateScenarioContextKeys(rawBody); err != nil {
-		return adaptive.ScenarioContext{}, err
+		return sea.ScenarioContext{}, err
 	}
 	type scenarioContextInput struct {
 		HeterogeneityScore *float64 `json:"heterogeneity_score"`
@@ -1521,13 +1524,13 @@ func decodeScenarioContext(body io.Reader) (adaptive.ScenarioContext, error) {
 	dec := json.NewDecoder(strings.NewReader(string(rawBody)))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&input); err != nil {
-		return adaptive.ScenarioContext{}, err
+		return sea.ScenarioContext{}, err
 	}
 	if err := dec.Decode(&struct{}{}); err != io.EOF {
 		if err == nil {
-			return adaptive.ScenarioContext{}, errors.New("request body must contain exactly one JSON object")
+			return sea.ScenarioContext{}, errors.New("request body must contain exactly one JSON object")
 		}
-		return adaptive.ScenarioContext{}, errors.New("request body must contain exactly one JSON object")
+		return sea.ScenarioContext{}, errors.New("request body must contain exactly one JSON object")
 	}
 	required := []struct {
 		name  string
@@ -1541,10 +1544,10 @@ func decodeScenarioContext(body io.Reader) (adaptive.ScenarioContext, error) {
 	}
 	for _, field := range required {
 		if field.value == nil {
-			return adaptive.ScenarioContext{}, fmt.Errorf("%s is required", field.name)
+			return sea.ScenarioContext{}, fmt.Errorf("%s is required", field.name)
 		}
 	}
-	ctx := adaptive.ScenarioContext{
+	ctx := sea.ScenarioContext{
 		HeterogeneityScore: *input.HeterogeneityScore,
 		ChurnRate:          *input.ChurnRate,
 		AdversaryScore:     *input.AdversaryScore,
@@ -1552,12 +1555,12 @@ func decodeScenarioContext(body io.Reader) (adaptive.ScenarioContext, error) {
 		AILoadScore:        *input.AILoadScore,
 	}
 	if err := validateScenarioContext(ctx); err != nil {
-		return adaptive.ScenarioContext{}, err
+		return sea.ScenarioContext{}, err
 	}
 	return ctx, nil
 }
 
-func buildAdminMux(nodeID uint64, kp *types.Keypair, engine *hotstuff.Engine, memberMgr *membership.MembershipManager, engines []*hotstuff.Engine, orderer *hotstuff.GlobalOrderer, metricsCollector *hotstuff.GlobalConfirmedMetrics, net *libp2p.P2PNetwork, hydraMgr *hydra.HydraManager, adaptiveController *adaptive.Controller, adaptiveRuntime *evolvbftAdaptiveRuntime, gbcReadPath *gbcReadView, adminPprofEnabled bool, authorizers ...*adminRequestAuthorizer) *http.ServeMux {
+func buildAdminMux(nodeID uint64, kp *types.Keypair, engine *mpa.Engine, memberMgr *membership.MembershipManager, engines []*mpa.Engine, orderer *mpa.GlobalOrderer, metricsCollector *mpa.GlobalConfirmedMetrics, net *libp2p.P2PNetwork, hydraMgr *hydra.HydraManager, seaController *sea.Controller, seaRT *seaRuntime, gbcReadPath *gbcReadView, adminPprofEnabled bool, authorizers ...*adminRequestAuthorizer) *http.ServeMux {
 	mux := http.NewServeMux()
 	var authorizer *adminRequestAuthorizer
 	if len(authorizers) > 0 {
@@ -1702,32 +1705,32 @@ func buildAdminMux(nodeID uint64, kp *types.Keypair, engine *hotstuff.Engine, me
 	}))
 
 	mux.HandleFunc("/adaptive", methodGuard(http.MethodGet, func(w http.ResponseWriter, r *http.Request) {
-		type adaptiveResp struct {
-			Enabled               bool                           `json:"enabled"`
-			SchemaVersion         string                         `json:"schema_version"`
-			Schema                map[string]any                 `json:"schema"`
-			HasLastDecision       bool                           `json:"has_last_decision"`
-			LastDecision          adaptive.Decision              `json:"last_decision"`
-			ClaimBoundary         string                         `json:"claim_boundary"`
-			OrganizationSemantics adaptive.OrganizationSemantics `json:"organization_semantics"`
-			Context               adaptive.ScenarioContext       `json:"context"`
+		type seaResponse struct {
+			Enabled               bool                      `json:"enabled"`
+			SchemaVersion         string                    `json:"schema_version"`
+			Schema                map[string]any            `json:"schema"`
+			HasLastDecision       bool                      `json:"has_last_decision"`
+			LastDecision          sea.Decision              `json:"last_decision"`
+			ClaimBoundary         string                    `json:"claim_boundary"`
+			OrganizationSemantics sea.OrganizationSemantics `json:"organization_semantics"`
+			Context               sea.ScenarioContext       `json:"context"`
 		}
-		resp := adaptiveResp{
-			Enabled:       adaptiveController != nil,
-			SchemaVersion: adaptive.SchemaVersion,
-			Schema:        adaptive.SchemaSnapshot(),
-			ClaimBoundary: adaptive.AdminClaimBoundary,
-			OrganizationSemantics: adaptive.OrganizationSemantics{
-				Status:        adaptive.OrganizationSemanticsAbsent,
-				ClaimBoundary: adaptive.OrganizationSemanticsBoundary,
+		resp := seaResponse{
+			Enabled:       seaController != nil,
+			SchemaVersion: sea.SchemaVersion,
+			Schema:        sea.SchemaSnapshot(),
+			ClaimBoundary: sea.AdminClaimBoundary,
+			OrganizationSemantics: sea.OrganizationSemantics{
+				Status:        sea.OrganizationSemanticsAbsent,
+				ClaimBoundary: sea.OrganizationSemanticsBoundary,
 			},
 		}
-		if adaptiveController != nil {
-			resp.HasLastDecision = adaptiveController.HasLastDecision()
-			resp.LastDecision = adaptiveController.LastDecision()
+		if seaController != nil {
+			resp.HasLastDecision = seaController.HasLastDecision()
+			resp.LastDecision = seaController.LastDecision()
 		}
-		if adaptiveRuntime != nil {
-			resp.Context = adaptiveRuntime.GetScenarioContext()
+		if seaRT != nil {
+			resp.Context = seaRT.GetScenarioContext()
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(resp)
@@ -1752,14 +1755,14 @@ func buildAdminMux(nodeID uint64, kp *types.Keypair, engine *hotstuff.Engine, me
 	}))
 
 	mux.HandleFunc("/adaptive/context", func(w http.ResponseWriter, r *http.Request) {
-		if adaptiveRuntime == nil {
-			http.Error(w, "adaptive runtime unavailable", http.StatusServiceUnavailable)
+		if seaRT == nil {
+			http.Error(w, "SEA runtime unavailable", http.StatusServiceUnavailable)
 			return
 		}
 		switch r.Method {
 		case http.MethodGet:
 			w.Header().Set("Content-Type", "application/json")
-			_ = json.NewEncoder(w).Encode(adaptiveRuntime.GetScenarioContext())
+			_ = json.NewEncoder(w).Encode(seaRT.GetScenarioContext())
 		case http.MethodPost:
 			if err := authorizer.authorize(r); err != nil {
 				status := http.StatusUnauthorized
@@ -1769,7 +1772,7 @@ func buildAdminMux(nodeID uint64, kp *types.Keypair, engine *hotstuff.Engine, me
 				http.Error(w, "admin mutation unauthorized", status)
 				return
 			}
-			r.Body = http.MaxBytesReader(w, r.Body, adminMaxAdaptiveContextBodyBytes)
+			r.Body = http.MaxBytesReader(w, r.Body, adminMaxSEAContextBodyBytes)
 			ctx, err := decodeScenarioContext(r.Body)
 			if err != nil {
 				status := http.StatusBadRequest
@@ -1779,9 +1782,9 @@ func buildAdminMux(nodeID uint64, kp *types.Keypair, engine *hotstuff.Engine, me
 				http.Error(w, err.Error(), status)
 				return
 			}
-			adaptiveRuntime.SetScenarioContext(ctx)
+			seaRT.SetScenarioContext(ctx)
 			w.Header().Set("Content-Type", "application/json")
-			_ = json.NewEncoder(w).Encode(adaptiveRuntime.GetScenarioContext())
+			_ = json.NewEncoder(w).Encode(seaRT.GetScenarioContext())
 		default:
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		}
@@ -1825,8 +1828,8 @@ func newAdminHTTPServer(addr string, handler http.Handler) *http.Server {
 	}
 }
 
-func startAdminServer(listenAddr string, port int, nodeID uint64, kp *types.Keypair, engine *hotstuff.Engine, memberMgr *membership.MembershipManager, engines []*hotstuff.Engine, orderer *hotstuff.GlobalOrderer, metricsCollector *hotstuff.GlobalConfirmedMetrics, net *libp2p.P2PNetwork, hydraMgr *hydra.HydraManager, adaptiveController *adaptive.Controller, adaptiveRuntime *evolvbftAdaptiveRuntime, gbcReadPath *gbcReadView, adminPprofEnabled bool, authorizer *adminRequestAuthorizer, originals ...*originalBatchRuntime) {
-	mux := buildAdminMux(nodeID, kp, engine, memberMgr, engines, orderer, metricsCollector, net, hydraMgr, adaptiveController, adaptiveRuntime, gbcReadPath, adminPprofEnabled, authorizer)
+func startAdminServer(listenAddr string, port int, nodeID uint64, kp *types.Keypair, engine *mpa.Engine, memberMgr *membership.MembershipManager, engines []*mpa.Engine, orderer *mpa.GlobalOrderer, metricsCollector *mpa.GlobalConfirmedMetrics, net *libp2p.P2PNetwork, hydraMgr *hydra.HydraManager, seaController *sea.Controller, seaRT *seaRuntime, gbcReadPath *gbcReadView, adminPprofEnabled bool, authorizer *adminRequestAuthorizer, originals ...*originalBatchRuntime) {
+	mux := buildAdminMux(nodeID, kp, engine, memberMgr, engines, orderer, metricsCollector, net, hydraMgr, seaController, seaRT, gbcReadPath, adminPprofEnabled, authorizer)
 	if len(originals) > 0 && originals[0] != nil {
 		originals[0].register(mux)
 	}
@@ -1893,7 +1896,7 @@ func reconfigAuthorizedByOrderedIntent(data *types.ReconfigData) bool {
 	}
 }
 
-func aggregateRejectedStats(engines []*hotstuff.Engine, net *libp2p.P2PNetwork) map[string]uint64 {
+func aggregateRejectedStats(engines []*mpa.Engine, net *libp2p.P2PNetwork) map[string]uint64 {
 	agg := make(map[string]uint64)
 	for _, engine := range engines {
 		if engine == nil {
@@ -1912,7 +1915,7 @@ func aggregateRejectedStats(engines []*hotstuff.Engine, net *libp2p.P2PNetwork) 
 	return agg
 }
 
-func startMetricsLogLoop(metricsCollector *hotstuff.GlobalConfirmedMetrics, orderer *hotstuff.GlobalOrderer, engines []*hotstuff.Engine, net *libp2p.P2PNetwork) {
+func startMetricsLogLoop(metricsCollector *mpa.GlobalConfirmedMetrics, orderer *mpa.GlobalOrderer, engines []*mpa.Engine, net *libp2p.P2PNetwork) {
 	ticker := time.NewTicker(5 * time.Second)
 	defer ticker.Stop()
 	for range ticker.C {
@@ -1951,7 +1954,7 @@ func startMetricsLogLoop(metricsCollector *hotstuff.GlobalConfirmedMetrics, orde
 // exact hash; missing vertices therefore remain a deterministic execution
 // error instead of becoming an empty block.
 type multiLaneVertexResolver struct {
-	engines []*hotstuff.Engine
+	engines []*mpa.Engine
 }
 
 func (r *multiLaneVertexResolver) GetVertex(hash types.Hash) *types.Vertex {
@@ -1966,7 +1969,7 @@ func (r *multiLaneVertexResolver) GetVertex(hash types.Hash) *types.Vertex {
 	return nil
 }
 
-func applyOrderedOutput(out hotstuff.InstanceOutput, exec *hotstuff.Executor) (hotstuff.InstanceOutput, error) {
+func applyOrderedOutput(out mpa.InstanceOutput, exec *mpa.Executor) (mpa.InstanceOutput, error) {
 	if exec == nil {
 		if out.IsNil || out.Block == nil {
 			return out, errors.New("ordered no-op requires a durable executor")
@@ -1996,8 +1999,8 @@ const predecessorTailNoOpReason = "ordered.block.outside-installed-domain"
 // predecessorTailNoOpOutput strips the predecessor block identity before it
 // enters the durable no-op application path.  The original block identity is
 // retained by the delivery/ACK wrapper, never by the application receipt.
-func predecessorTailNoOpOutput(out hotstuff.InstanceOutput) hotstuff.InstanceOutput {
-	return hotstuff.InstanceOutput{
+func predecessorTailNoOpOutput(out mpa.InstanceOutput) mpa.InstanceOutput {
+	return mpa.InstanceOutput{
 		InstanceID:  out.InstanceID,
 		LocalHeight: out.LocalHeight,
 		Rank:        out.Rank,
@@ -2008,7 +2011,7 @@ func predecessorTailNoOpOutput(out hotstuff.InstanceOutput) hotstuff.InstanceOut
 // buildPredecessorTailNoOpAck binds two identities without conflating them:
 // delivery.Hash is the committed block being retired, whereas NoOpReceipt's
 // NoOpHash is the canonical application-owned deterministic no-op identity.
-func buildPredecessorTailNoOpAck(delivery hotstuff.OrderedDelivery, delivered hotstuff.InstanceOutput, noOp hotstuff.OrderedNoOpReceipt) hotstuff.OrderedAckReceipt {
+func buildPredecessorTailNoOpAck(delivery mpa.OrderedDelivery, delivered mpa.InstanceOutput, noOp mpa.OrderedNoOpReceipt) mpa.OrderedAckReceipt {
 	ack := noOp.AckReceipt()
 	deliveredHash := append([]byte(nil), delivery.Hash...)
 	if len(deliveredHash) == 0 {
@@ -2034,20 +2037,20 @@ func buildPredecessorTailNoOpAck(delivery hotstuff.OrderedDelivery, delivered ho
 // the output contains a transition; non-activation outputs do not need a
 // coordinator journal entry.  Missing production metadata is a recovery
 // failure, never an implicitly accepted legacy ACK.
-func buildDurableOrderedAck(delivery hotstuff.OrderedDelivery, output hotstuff.InstanceOutput, exec *hotstuff.Executor, coordinator func() (*reconfig.CertifiedActivationCoordinator, error)) (hotstuff.OrderedAckReceipt, error) {
+func buildDurableOrderedAck(delivery mpa.OrderedDelivery, output mpa.InstanceOutput, exec *mpa.Executor, coordinator func() (*dmr.CertifiedActivationCoordinator, error)) (mpa.OrderedAckReceipt, error) {
 	ack := delivery.AckReceipt()
 	ack.InstanceOutput = output
 	ack.Output = output
 	if output.IsNil || output.Block == nil {
 		if exec == nil {
-			return hotstuff.OrderedAckReceipt{}, errors.New("ordered no-op ACK has no executor receipt authority")
+			return mpa.OrderedAckReceipt{}, errors.New("ordered no-op ACK has no executor receipt authority")
 		}
 		// Re-read the exact terminal no-op receipt after application handling.
 		// ApplyOrderedNoOp is idempotent, so this also repairs the ACK path after
 		// a crash between application persistence and executor receipt persistence.
 		noOp, err := exec.ApplyOrderedNoOp(output, "ordered.nil-output")
 		if err != nil {
-			return hotstuff.OrderedAckReceipt{}, err
+			return mpa.OrderedAckReceipt{}, err
 		}
 		ack = noOp.AckReceipt()
 		ack.DeliveryID = delivery.DeliveryID
@@ -2057,11 +2060,11 @@ func buildDurableOrderedAck(delivery hotstuff.OrderedDelivery, output hotstuff.I
 		return ack, nil
 	}
 	if exec == nil {
-		return hotstuff.OrderedAckReceipt{}, errors.New("ordered ACK has no executor receipt authority")
+		return mpa.OrderedAckReceipt{}, errors.New("ordered ACK has no executor receipt authority")
 	}
 	receipt, ok := exec.ReceiptForRank(delivery.Rank)
 	if !ok || len(receipt.ReceiptDigest) == 0 {
-		return hotstuff.OrderedAckReceipt{}, fmt.Errorf("ordered ACK rank %d lacks a durable executor receipt", delivery.Rank)
+		return mpa.OrderedAckReceipt{}, fmt.Errorf("ordered ACK rank %d lacks a durable executor receipt", delivery.Rank)
 	}
 	ack.ExecutorReceiptDigest = append([]byte(nil), receipt.ReceiptDigest...)
 	ack.Disposition = string(receipt.Disposition)
@@ -2071,14 +2074,14 @@ func buildDurableOrderedAck(delivery hotstuff.OrderedDelivery, output hotstuff.I
 		return ack, nil
 	}
 	if coordinator == nil {
-		return hotstuff.OrderedAckReceipt{}, errors.New("activation ACK lacks coordinator digest provider")
+		return mpa.OrderedAckReceipt{}, errors.New("activation ACK lacks coordinator digest provider")
 	}
 	coord, err := coordinator()
 	if err != nil {
-		return hotstuff.OrderedAckReceipt{}, err
+		return mpa.OrderedAckReceipt{}, err
 	}
 	if coord == nil {
-		return hotstuff.OrderedAckReceipt{}, errors.New("activation ACK coordinator is nil")
+		return mpa.OrderedAckReceipt{}, errors.New("activation ACK coordinator is nil")
 	}
 	// Bind the ACK to the exact ordered activation, never to whichever
 	// transition happens to be latest in the coordinator journal.  A later
@@ -2090,13 +2093,13 @@ func buildDurableOrderedAck(delivery hotstuff.OrderedDelivery, output hotstuff.I
 	}
 	digests, err := coord.DurableActivationDigestsFor(delivery.Rank, blockHash)
 	if err != nil {
-		return hotstuff.OrderedAckReceipt{}, err
+		return mpa.OrderedAckReceipt{}, err
 	}
 	if len(digests.ActivationRecordDigest) == 0 || len(digests.LaneCutDigest) == 0 || len(digests.GBCCommitDigest) == 0 || len(digests.TransitionDigest) == 0 {
-		return hotstuff.OrderedAckReceipt{}, errors.New("activation ACK lacks a durable record or complete lane-cut digest")
+		return mpa.OrderedAckReceipt{}, errors.New("activation ACK lacks a durable record or complete lane-cut digest")
 	}
 	if digests.Rank != delivery.Rank || !bytes.Equal(digests.BlockHash, blockHash) {
-		return hotstuff.OrderedAckReceipt{}, errors.New("activation ACK digest lookup returned a different rank or block hash")
+		return mpa.OrderedAckReceipt{}, errors.New("activation ACK digest lookup returned a different rank or block hash")
 	}
 	ack.ActivationRecordDigest = append([]byte(nil), digests.ActivationRecordDigest...)
 	ack.LaneCutDigest = append([]byte(nil), digests.LaneCutDigest...)
@@ -2105,7 +2108,7 @@ func buildDurableOrderedAck(delivery hotstuff.OrderedDelivery, output hotstuff.I
 	return ack, nil
 }
 
-func publishOrderedCheckpoint(logStore *gbc.Log, node *gbc.Node, allowLocalFallback bool, out hotstuff.InstanceOutput) error {
+func publishOrderedCheckpoint(logStore *gbc.Log, node *gbc.Node, allowLocalFallback bool, out mpa.InstanceOutput) error {
 	if logStore == nil || out.IsNil || out.Block == nil {
 		return nil
 	}
@@ -2221,14 +2224,14 @@ func hasCertifiedCheckpoint(logStore *gbc.Log, blockHashHex string) bool {
 	return false
 }
 
-func wireHydraAutoLeaveInjection(hydraMgr *hydra.HydraManager, memberMgr *membership.MembershipManager, engines []*hotstuff.Engine) {
+func wireHydraAutoLeaveInjection(hydraMgr *hydra.HydraManager, memberMgr *membership.MembershipManager, engines []*mpa.Engine) {
 	wireHydraAutoLeaveInjectionWhenReady(hydraMgr, memberMgr, engines, func() bool { return true })
 }
 
 // wireHydraAutoLeaveInjectionWhenReady installs the callback before the
 // network handlers are started, but makes the startup release decision an
 // explicit prerequisite for injecting any reconfiguration transaction.
-func wireHydraAutoLeaveInjectionWhenReady(hydraMgr *hydra.HydraManager, memberMgr *membership.MembershipManager, engines []*hotstuff.Engine, ready func() bool) {
+func wireHydraAutoLeaveInjectionWhenReady(hydraMgr *hydra.HydraManager, memberMgr *membership.MembershipManager, engines []*mpa.Engine, ready func() bool) {
 	if hydraMgr == nil || hydraMgr.AutoTransitionManager == nil {
 		return
 	}
@@ -2240,7 +2243,7 @@ func wireHydraAutoLeaveInjectionWhenReady(hydraMgr *hydra.HydraManager, memberMg
 	})
 }
 
-func injectHydraAutoLeaves(config *hydra.Configuration, proof *hydra.TransitionProof, memberMgr *membership.MembershipManager, engines []*hotstuff.Engine) {
+func injectHydraAutoLeaves(config *hydra.Configuration, proof *hydra.TransitionProof, memberMgr *membership.MembershipManager, engines []*mpa.Engine) {
 	if config == nil || memberMgr == nil || proof == nil {
 		return
 	}
@@ -2306,7 +2309,7 @@ func injectHydraAutoLeaves(config *hydra.Configuration, proof *hydra.TransitionP
 	log.Printf("Injected ReconfigAutoLeave for nodes %v (epoch %d -> %d, hydra_config_id=%d) via engine instance %d", authorizedLeaves, currentConfig.ID, currentConfig.ID+1, proof.NewConfigID, engine.GetInstanceID())
 }
 
-func selectHydraInjectionEngine(engines []*hotstuff.Engine) *hotstuff.Engine {
+func selectHydraInjectionEngine(engines []*mpa.Engine) *mpa.Engine {
 	for _, engine := range engines {
 		if engine != nil {
 			return engine

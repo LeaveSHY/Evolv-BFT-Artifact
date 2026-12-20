@@ -14,15 +14,15 @@ import (
 	"strconv"
 
 	"evolvbft/evolvbft/bootstrap"
-	"evolvbft/evolvbft/consensus/hotstuff"
+	"evolvbft/evolvbft/consensus/mpa"
 	"evolvbft/evolvbft/crypto"
 	"evolvbft/evolvbft/types"
 )
 
 type runtimeDurableApplication interface {
-	hotstuff.DurableApplication
+	mpa.DurableApplication
 	Close() error
-	RecoverySnapshotV1() (hotstuff.ApplicationRecoverySnapshotV1, error)
+	RecoverySnapshotV1() (mpa.ApplicationRecoverySnapshotV1, error)
 }
 
 // This genesis is provisioned before the first original effect. Its signature
@@ -32,8 +32,8 @@ type originalBatchGenesis struct {
 	Version                          uint64
 	DeploymentVersion, ConfigVersion uint64
 	IssuerKeyID                      string
-	Config                           hotstuff.ReferenceConfig
-	Contract                         hotstuff.BatchExecutionContract
+	Config                           mpa.ReferenceConfig
+	Contract                         mpa.BatchExecutionContract
 	Signature                        []byte
 }
 
@@ -46,9 +46,9 @@ func originalBatchGenesisSigningBytes(genesis originalBatchGenesis) []byte {
 	return raw
 }
 
-func openRuntimeDurableApplication(path string, cfg *bootstrap.EngineConfig, manifest *bootstrap.GenesisManifest, deployment, configuration uint64) (runtimeDurableApplication, *hotstuff.FreshBatchApplication, error) {
+func openRuntimeDurableApplication(path string, cfg *bootstrap.EngineConfig, manifest *bootstrap.GenesisManifest, deployment, configuration uint64) (runtimeDurableApplication, *mpa.FreshBatchApplication, error) {
 	if cfg == nil {
-		return nil, nil, hotstuff.ErrBatchContract
+		return nil, nil, mpa.ErrBatchContract
 	}
 	if cfg.OriginalBatchConfigPath == "" {
 		app, err := openConfiguredDurableApplication(path, cfg.ReferenceApplicationPath, manifest, deployment, configuration)
@@ -64,24 +64,24 @@ func openRuntimeDurableApplication(path string, cfg *bootstrap.EngineConfig, man
 	defer f.Close()
 	raw, err := io.ReadAll(io.LimitReader(f, (1<<20)+1))
 	if err != nil || len(raw) > 1<<20 {
-		return nil, nil, hotstuff.ErrBatchContract
+		return nil, nil, mpa.ErrBatchContract
 	}
 	var genesis originalBatchGenesis
 	d := json.NewDecoder(bytes.NewReader(raw))
 	d.DisallowUnknownFields()
 	if d.Decode(&genesis) != nil || d.Decode(new(any)) != io.EOF {
-		return nil, nil, hotstuff.ErrBatchContract
+		return nil, nil, mpa.ErrBatchContract
 	}
 	canonical, err := json.Marshal(genesis)
 	if err != nil || !bytes.Equal(canonical, raw) || genesis.Version != 1 || genesis.DeploymentVersion != deployment ||
 		genesis.ConfigVersion != configuration || genesis.IssuerKeyID == "" {
-		return nil, nil, hotstuff.ErrBatchContract
+		return nil, nil, mpa.ErrBatchContract
 	}
 	var key []byte
 	for _, authority := range manifest.DeploymentAuthorities {
 		if authority.KeyID == genesis.IssuerKeyID {
 			if key != nil {
-				return nil, nil, hotstuff.ErrBatchContract
+				return nil, nil, mpa.ErrBatchContract
 			}
 			key, err = hex.DecodeString(authority.PublicKeyHex)
 			if err != nil {
@@ -92,18 +92,18 @@ func openRuntimeDurableApplication(path string, cfg *bootstrap.EngineConfig, man
 	contract := genesis.Contract
 	if len(key) != ed25519.PublicKeySize || !ed25519.Verify(key, originalBatchGenesisSigningBytes(genesis), genesis.Signature) ||
 		contract.Validate() != nil || uint64(len(contract.Domains)) != cfg.Instances || contract.FirstRank != cfg.Instances {
-		return nil, nil, hotstuff.ErrBatchContract
+		return nil, nil, mpa.ErrBatchContract
 	}
 	for lane, domain := range contract.Domains {
 		if domain != (types.SigningDomain{DeploymentVersion: deployment, ConfigID: configuration, Epoch: configuration, Lane: uint64(lane)}) {
-			return nil, nil, hotstuff.ErrBatchContract
+			return nil, nil, mpa.ErrBatchContract
 		}
 	}
-	policy, err := hotstuff.ReferenceDeterministicPolicy(genesis.Config)
+	policy, err := mpa.ReferenceDeterministicPolicy(genesis.Config)
 	if err != nil {
 		return nil, nil, err
 	}
-	app, err := hotstuff.NewFreshBatchApplication(path, contract, genesis.Config, policy)
+	app, err := mpa.NewFreshBatchApplication(path, contract, genesis.Config, policy)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -111,25 +111,25 @@ func openRuntimeDurableApplication(path string, cfg *bootstrap.EngineConfig, man
 }
 
 type originalBatchRuntime struct {
-	application *hotstuff.FreshBatchApplication
-	signers     map[uint64]*hotstuff.OriginalBatchSigner
+	application *mpa.FreshBatchApplication
+	signers     map[uint64]*mpa.OriginalBatchSigner
 }
 
-func newOriginalBatchRuntime(application *hotstuff.FreshBatchApplication, executor *hotstuff.Executor, signers map[uint64]crypto.ConsensusSigner, validators *types.ValidatorSet, path string) (*originalBatchRuntime, error) {
+func newOriginalBatchRuntime(application *mpa.FreshBatchApplication, executor *mpa.Executor, signers map[uint64]crypto.ConsensusSigner, validators *types.ValidatorSet, path string) (*originalBatchRuntime, error) {
 	if application == nil {
 		return nil, nil
 	}
-	runtime := &originalBatchRuntime{application: application, signers: make(map[uint64]*hotstuff.OriginalBatchSigner)}
+	runtime := &originalBatchRuntime{application: application, signers: make(map[uint64]*mpa.OriginalBatchSigner)}
 	for _, domain := range application.ExecutionContract().Domains {
 		signer := signers[domain.Lane]
 		if signer == nil || signer.Domain() != domain || validators == nil || validators.Epoch != domain.Epoch {
-			return nil, hotstuff.ErrBatchContract
+			return nil, mpa.ErrBatchContract
 		}
 		member := validators.Validators[signer.IdentityID()]
 		if member == nil || !member.IsActive || !bytes.Equal(member.PublicKey, signer.PublicKey()) {
-			return nil, hotstuff.ErrBatchContract
+			return nil, mpa.ErrBatchContract
 		}
-		boundary, err := hotstuff.NewOriginalBatchSigner(executor, application, signer, filepath.Join(path, fmt.Sprintf("lane-%d", domain.Lane)))
+		boundary, err := mpa.NewOriginalBatchSigner(executor, application, signer, filepath.Join(path, fmt.Sprintf("lane-%d", domain.Lane)))
 		if err != nil {
 			return nil, err
 		}
@@ -141,7 +141,7 @@ func newOriginalBatchRuntime(application *hotstuff.FreshBatchApplication, execut
 // SignRank is called after this executor's durable completion, before the
 // orderer ACK. A crash redelivers the rank and retrieves the saved signatures.
 // HTTP reads never create fresh signatures, including after old-key closure.
-func (runtime *originalBatchRuntime) SignRank(output hotstuff.InstanceOutput) error {
+func (runtime *originalBatchRuntime) SignRank(output mpa.InstanceOutput) error {
 	if runtime == nil {
 		return nil
 	}
@@ -152,7 +152,7 @@ func (runtime *originalBatchRuntime) SignRank(output hotstuff.InstanceOutput) er
 	for _, record := range records {
 		signer := runtime.signers[record.Descriptor.Domain.Lane]
 		if signer == nil {
-			return hotstuff.ErrBatchMaterial
+			return mpa.ErrBatchMaterial
 		}
 		if _, err := signer.SignOrRetrieve(output.Rank, record.Descriptor.Begin.Position); err != nil {
 			return err
@@ -161,11 +161,11 @@ func (runtime *originalBatchRuntime) SignRank(output hotstuff.InstanceOutput) er
 	return nil
 }
 
-type originalBatchPage = hotstuff.OriginalBatchPage
+type originalBatchPage = mpa.OriginalBatchPage
 
 func (runtime *originalBatchRuntime) page(rank, position uint64) (originalBatchPage, error) {
 	if runtime == nil {
-		return originalBatchPage{}, hotstuff.ErrBatchMaterial
+		return originalBatchPage{}, mpa.ErrBatchMaterial
 	}
 	records, err := runtime.application.OriginalBatches(rank)
 	if err != nil {
@@ -177,15 +177,15 @@ func (runtime *originalBatchRuntime) page(rank, position uint64) (originalBatchP
 		}
 		signer := runtime.signers[record.Descriptor.Domain.Lane]
 		if signer == nil {
-			return originalBatchPage{}, hotstuff.ErrBatchMaterial
+			return originalBatchPage{}, mpa.ErrBatchMaterial
 		}
 		share, err := signer.Retrieve(rank, position)
 		if err != nil {
 			return originalBatchPage{}, err
 		}
-		return originalBatchPage{record.Descriptor, record.Results, []hotstuff.OriginalBatchDone{share}}, nil
+		return originalBatchPage{record.Descriptor, record.Results, []mpa.OriginalBatchDone{share}}, nil
 	}
-	return originalBatchPage{}, hotstuff.ErrBatchMaterial
+	return originalBatchPage{}, mpa.ErrBatchMaterial
 }
 
 // Cursor-based batch reads share one descriptor/signature among all records.
@@ -208,7 +208,7 @@ func (runtime *originalBatchRuntime) register(mux *http.ServeMux) {
 			}
 			var response any = page
 			if request.URL.Path == "/tx/batch-signature" {
-				response = hotstuff.OriginalBatchAttestation{Descriptor: page.Descriptor, Shares: page.Shares}
+				response = mpa.OriginalBatchAttestation{Descriptor: page.Descriptor, Shares: page.Shares}
 			}
 			if request.URL.Path == "/tx/confirmation" {
 				index, err := strconv.ParseUint(query.Get("index"), 10, 64)
@@ -216,12 +216,12 @@ func (runtime *originalBatchRuntime) register(mux *http.ServeMux) {
 					http.Error(w, "one batch-relative result index is required", http.StatusBadRequest)
 					return
 				}
-				proof, err := hotstuff.OriginalBatchProof(page.Results, index)
+				proof, err := mpa.OriginalBatchProof(page.Results, index)
 				if err != nil {
 					http.Error(w, "original result unavailable", http.StatusNotFound)
 					return
 				}
-				response = hotstuff.OriginalBatchConfirmation{Descriptor: page.Descriptor, Proof: proof, Shares: page.Shares}
+				response = mpa.OriginalBatchConfirmation{Descriptor: page.Descriptor, Proof: proof, Shares: page.Shares}
 			}
 			raw, err := json.Marshal(response)
 			if err != nil || len(raw) > 8<<20 {
