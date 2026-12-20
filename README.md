@@ -24,7 +24,7 @@ cd Evolv-BFT-Artifact
 python3 deploy/check_prototype.py
 ```
 
-The default command runs seven protocol checks, builds the Go prototype and starts a local cluster with four validators, two pipelines and fixed membership. The first build may download Go modules. To run only the protocol checks, use:
+The default command runs one network-fixture guard and seven protocol checks, builds the Go prototype and starts a local cluster with four validators, two pipelines and fixed membership. The first build may download Go modules. To run the eight checks without starting the local cluster, use:
 
 ```sh
 python3 deploy/check_prototype.py --checks-only
