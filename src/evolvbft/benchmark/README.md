@@ -1,12 +1,12 @@
-# Local performance tools
+# Performance entry points
 
 [↩ Prototype](../../../README.md#run-the-prototype) · [📄 Paper results](../../../README.md#results-reported-in-the-paper)
 
-The scale simulator estimates throughput from modeled round times. The control-plane test measures local processing time and uses it to project throughput. Both run on one machine.
+The root README is the entry point for the Evolv-BFT prototype, protocol checks and TLA+ models. This directory contains optional Go performance entry points and their output schemas. They are separate from the default prototype command.
 
-| Tool | Inputs and calculation | Output |
+| Entry point | Source | Output |
 | --- | --- | --- |
-| [Scale simulator](scale_1k_bench.go#L28) | Each of ten pipelines has 100 logical replicas, including 25 voters. Each round credits one batch per pipeline. Its duration is the slowest pipeline's simulated delay plus any reconfiguration delay. | `benchmark_1k_results.json` · [`simulation`](../../cmd/evolvbft-bench1k/main.go#L78) |
-| [Control-plane test](../integration/e2e_1000node_throughput_test.go#L68) | The test times 50 epochs of local control-plane operations. It divides an assumed batch of 8,192 transactions by either a fixed 26 ms interval or the median measured epoch time. | `throughput_projection.json` · [`projected`](../integration/e2e_1000node_throughput_test.go#L202) |
+| Scale performance command | [`scale_1k_bench.go`](scale_1k_bench.go) | `benchmark_1k_results.json` |
+| Control-plane integration test | [`e2e_1000node_throughput_test.go`](../integration/e2e_1000node_throughput_test.go) | `throughput_projection.json` when `EVOLVBFT_WRITE_TEST_EVIDENCE_DIR` is set |
 
-The simulator uses a default batch of 4,352 transactions per pipeline, calibrated to the throughput reported in the paper. The control-plane test writes its results when `EVOLVBFT_WRITE_TEST_EVIDENCE_DIR` points to an output directory.
+The paper results and their measurement settings are stated in the root README under [Results reported in the paper](../../../README.md#results-reported-in-the-paper).

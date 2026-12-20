@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run selected protocol tests and the local consensus demo from any directory."""
+"""Run the protocol checks and, by default, the local consensus demo."""
 
 import json
 import subprocess
@@ -50,14 +50,23 @@ def check_tests(checks):
 
 
 def main():
+    checks_only = "--checks-only" in sys.argv[1:]
+    if checks_only:
+        sys.argv = [sys.argv[0], *(arg for arg in sys.argv[1:] if arg != "--checks-only")]
     if any(arg in ("-h", "--help") for arg in sys.argv[1:]):
-        print(__doc__, "Options below apply to the local cluster.")
+        print(__doc__)
+        print("\nUse --checks-only to skip the local cluster. Other options apply to the cluster runner.")
         return run_cluster()
     try:
         guard = check_tests({"network/libp2p": {
             "TestTestFixturesAvoidProductionLibp2pConstructor": "network fixture isolation",
         }})
-        return guard or check_tests(CHECKS) or run_cluster()
+        checks = guard or check_tests(CHECKS)
+        if checks or checks_only:
+            if checks_only and not checks:
+                print("PASS: protocol checks completed; local cluster skipped", flush=True)
+            return checks
+        return run_cluster()
     except (OSError, ValueError) as exc:
         print(f"Cannot run protocol checks: {exc}", file=sys.stderr)
         return 1

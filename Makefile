@@ -1,4 +1,4 @@
-.PHONY: all build build-tools build-all test test-short clean install run run-single run-local run-multi run-sim fmt vet lint proto benchmark help
+.PHONY: all build build-tools build-all test test-short clean install run run-single run-local run-multi fmt vet lint proto benchmark help
 
 # Build variables
 ifeq ($(OS),Windows_NT)
@@ -57,9 +57,6 @@ run-local:
 run-multi:
 	@$(MAKE) run-local ARGS="$(ARGS)"
 
-run-sim:
-	@cd $(SRC_DIR) && go run ./cmd/evolvbft-sim
-
 fmt:
 	@echo "Formatting code..."
 	@cd $(SRC_DIR) && go fmt ./...
@@ -93,7 +90,6 @@ help:
 	@echo "  run-single   - Run Evolv-BFT with single node"
 	@echo "  run-local    - Run the loopback multi-node prototype"
 	@echo "  run-multi    - Alias for run-local"
-	@echo "  run-sim      - Run the lightweight simulation entrypoint"
 	@echo "  fmt          - Format code"
 	@echo "  vet          - Run go vet"
 	@echo "  lint         - Lint code"

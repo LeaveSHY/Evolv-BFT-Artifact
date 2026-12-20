@@ -4,14 +4,15 @@
 
 Byzantine Fault Tolerant (BFT) protocols help establish trust for multi-agent collaboration in many domains such as autonomous driving and embodied AI.
 However, as agents participate dynamically, mobile Byzantine adversaries can shift attacks to corrupt different agents, threatening collaboration.
-An agent that shares accurate sensing data in one configuration may inject malicious data in the next.
-
 Unfortunately, existing protocols typically rely on static settings that cannot adapt to evolving mobile Byzantine adversaries and dynamic environments.
+
 To solve these challenges, we propose **Evolv-BFT**, a self-evolving BFT protocol with high performance.
 
 - Its **[Multi-Pipeline Agreement (MPA)](src/evolvbft/consensus/mpa/)** architecture runs concurrent pipelines under a global order, providing a high-performance foundation and a rich adaptation space for self-evolution.
 - Its **[Dynamic Membership Reconfiguration (DMR)](src/evolvbft/consensus/dmr/)** mechanism embeds seamless handover into pipelines to sustain consensus during membership changes.
 - Its **[Self-Evolving Adaptation (SEA)](src/evolvbft/sea/)** algorithm adjusts runtime settings from authenticated observations, enabling Evolv-BFT to adapt to evolving mobile Byzantine adversaries and dynamic environments.
+
+The end-to-end architecture follows **MPA → DMR → SEA → EPD**. The paper's application-layer **Evolv-BFT-based Proactive Defense (EPD)** framework uses the ordered and authenticated outputs of the protocol components.
 
 ## Run the prototype
 
@@ -23,7 +24,11 @@ cd Evolv-BFT-Artifact
 python3 deploy/check_prototype.py
 ```
 
-The [quick start](deploy/check_prototype.py) runs seven protocol checks, builds the Go prototype and starts a local cluster with four validators, two pipelines and fixed membership. The first build may download Go modules.
+The default command runs seven protocol checks, builds the Go prototype and starts a local cluster with four validators, two pipelines and fixed membership. The first build may download Go modules. To run only the protocol checks, use:
+
+```sh
+python3 deploy/check_prototype.py --checks-only
+```
 
 **✅ Expected confirmation**
 
@@ -36,7 +41,7 @@ The [cluster check](deploy/run_local_cluster.py#L118) compares the first complet
 <details>
 <summary>🔎 Trace a block from ordering to execution</summary>
 
-Open `experiments/results/local_cluster_smoke/local_cluster_smoke_summary.json`. Under `confirmed_round`, find rank 2 on pipeline 0 or rank 3 on pipeline 1. Use `artifacts.node_logs` to locate the run directory.
+After a successful run, `experiments/results/local_cluster_smoke/local_cluster_smoke_summary.json` is created in the local checkout. Under `confirmed_round`, find rank 2 on pipeline 0 or rank 3 on pipeline 1. Use `artifacts.node_logs` to locate the run directory.
 
 Follow the same rank and block hash through these files under `data/node-0/`.
 
@@ -56,13 +61,13 @@ Run `python3 deploy/run_local_cluster.py` for the cluster alone. It uses determi
 - **Ports in use** — add `--base-port 18080 --http-base 19000` to change the default ranges of 8080–8083 and 9000–9003.
 - **Confirmation timeout** — add `--check-secs 60` to extend the 30-second deadline.
 - **Live inspection** — add `--keep` and press Ctrl+C when finished.
-- **Startup failure** — inspect `error_detail`, `artifacts.stderr` and `artifacts.node_logs` in the summary.
+- **Startup failure** — inspect `error_detail`, `artifacts.stderr` and `artifacts.node_logs` in the generated summary.
 
 </details>
 
 ## Build and test
 
-| Mechanism | Go implementation | What the seven quick-start tests check |
+| Mechanism | Go implementation | What the seven protocol checks verify |
 | --- | --- | --- |
 | **MPA** | [Global ordering](src/evolvbft/consensus/mpa/orderer.go#L560) | [Rank validation](src/evolvbft/types/rank_authority_test.go#L8) rejects invalid coordinates. Blocks arriving in the order 3, 2, 4, 5 are [delivered in the order 2, 3, 4, 5](src/evolvbft/consensus/mpa/orderer_test.go#L10). |
 | **DMR** | [Successor installation](src/evolvbft/consensus/dmr/coordinator.go#L1052) and [recovery](src/evolvbft/consensus/dmr/coordinator.go#L1877) | Recovery installs the [same successor on every pipeline](src/evolvbft/consensus/dmr/coordinator_test.go#L835) and [keeps voting disabled](src/evolvbft/consensus/dmr/coordinator_test.go#L795) until reconciliation completes. |
@@ -95,11 +100,26 @@ The [results](tla/results.csv) cover **13 positive checks, 19 negative controls 
 >
 > On V2X-Sim, an autonomous-driving multi-agent collaboration platform, our Evolv-BFT-based Proactive Defense (EPD) framework restores performance (`mAP@0.5`) from 2.3% to the benign ceiling of 82.4%.
 
-The throughput benchmark used **1,000 validators and ten pipelines**. A separate four-pipeline trial replaced **33 of 100 validators**. The V2X-Sim result averages three runs of 30 frames each, with one of six vehicles sending spoofed reports.
+| Metric | Meaning |
+| --- | --- |
+| `ktx/s` | Thousand transactions per second. |
+| `mAP@0.5` | Mean average precision at an intersection-over-union threshold of 0.5. |
+
+The reported Amazon EC2 measurement used **1,000 nodes and ten pipelines**. The membership-change measurement used four pipelines and replaced **33 of 100 members**. The V2X-Sim measurement averages three runs of 30 frames, with one of six vehicles sending spoofed reports.
 
 ## Notation and code
 
-The code calls a pipeline an `instance` or `lane`. With $K$ pipelines, a block at height $h$ on pipeline $j$ has global rank $r = Kh + j$. In the demo, $K = 2$ and $h = 1$, so pipelines 0 and 1 start at ranks 2 and 3.
+With $K$ pipelines, a block at height $h$ on pipeline $j$ has global rank $r = Kh + j$. Here, $K$ is the number of pipelines, $h$ is the zero-based local height and $j$ is the zero-based pipeline index. In the demo, $K = 2$ and $h = 1$, so pipelines 0 and 1 start at ranks 2 and 3.
+
+At adaptation interval $t$, $S_t$ denotes the protocol-state projection used by SEA. An authenticated observation $o_t$ produces a raw suggestion, and MPA/DMR governs whether that suggestion can become an action:
+
+$$
+\widetilde a_t = \pi_{\theta_{\nu_t}}(o_t),
+\qquad
+(a_t,\chi_t) = \operatorname{Cert}_{\mathrm{MPA/DMR}}(S_t,\widetilde a_t).
+$$
+
+Here, $\nu_t$ is the SEA policy version and $\chi_t \in \{0,1\}$ records certification. Only a suggestion with $\chi_t = 1$ enters protocol ordering, installation and execution.
 
 | Paper notation | Meaning | Implementation |
 | --- | --- | --- |
@@ -110,10 +130,9 @@ The code calls a pipeline an `instance` or `lane`. With $K$ pipelines, a block a
 <details>
 <summary>🧭 Protocol state, receipts and policy decisions</summary>
 
-At adaptation interval $t$, the paper uses $S_t$ for a projection of the protocol state.
-
 | Paper notation | Meaning | Where to look |
 | --- | --- | --- |
+| $S_t$ | Protocol-state projection at adaptation interval $t$ | [`Controller.Tick`](src/evolvbft/sea/controller.go#L289) reads authenticated observations and records the governed result. |
 | $\kappa_t$, $\mathcal V_t$, $\mathcal L_t$ | Configuration, validators and authorized primaries at interval $t$ | [`InstalledConfiguration`](src/evolvbft/consensus/dmr/activation.go#L469) records the membership. The [MPA engine](src/evolvbft/consensus/mpa/engine.go#L3591) resolves eligible primaries. |
 | $H_t$, $R_t$ | Executed prefix and receipts | [`InspectOwnPrefix`](src/evolvbft/consensus/mpa/own_prefix.go#L45) checks [executor](src/evolvbft/consensus/mpa/executor_store.go#L391) and [application](src/evolvbft/consensus/mpa/executor_store.go#L110) receipts against ordered positions. |
 | $Q_t$ | Requests and outstanding service obligations | The [transaction queue](src/evolvbft/consensus/mempool/mempool.go#L44) holds pending inputs. [Batch results](src/evolvbft/consensus/mpa/batch_completion.go#L97) record request identities and outcomes. |
@@ -131,7 +150,9 @@ At adaptation interval $t$, the paper uses $S_t$ for a projection of the protoco
 | [`src/evolvbft/consensus/mpa/`](src/evolvbft/consensus/mpa/) | MPA proposals, voting, global ordering and execution receipts |
 | [`src/evolvbft/consensus/dmr/`](src/evolvbft/consensus/dmr/) | DMR handover, configuration activation and recovery |
 | [`src/evolvbft/sea/`](src/evolvbft/sea/) | SEA observations, policy decisions, safety checks and feedback |
-| [`src/evolvbft/benchmark/`](src/evolvbft/benchmark/) | [Optional local performance tools](src/evolvbft/benchmark/README.md) |
-| [`src/evolvbft/integration/`](src/evolvbft/integration/) | Control-plane scenarios and in-process tests |
-| [`deploy/`](deploy/) | Prototype checks, cluster runner and configuration generator |
+| [`src/evolvbft/bootstrap/`](src/evolvbft/bootstrap/) | Runtime configuration, identities and deployment certificates |
+| [`src/evolvbft/network/`](src/evolvbft/network/) | In-process and libp2p transport adapters |
+| [`src/evolvbft/types/`](src/evolvbft/types/) | Blocks, votes, certificates, ranks and state-sync types |
+| [`src/evolvbft/integration/`](src/evolvbft/integration/) | Protocol integration scenarios and in-process tests |
+| [`deploy/`](deploy/) | Prototype checks, local cluster runner and configuration generator |
 | [`tla/`](tla/) | Bounded protocol models, configurations, runner and checked results |
