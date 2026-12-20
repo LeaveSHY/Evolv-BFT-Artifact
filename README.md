@@ -4,9 +4,9 @@
 
 As agents join or leave a collaboration, mobile Byzantine adversaries can shift their attacks from one agent to another. **Evolv-BFT** is a self-evolving Byzantine fault-tolerant (BFT) protocol for multi-agent collaboration.
 
-- Its **Multi-Pipeline Agreement (MPA)** architecture runs concurrent pipelines under a global order, providing a high-performance foundation and a rich adaptation space for self-evolution.
-- Its **Dynamic Membership Reconfiguration (DMR)** mechanism embeds seamless handover into pipelines to sustain consensus during membership changes.
-- Its **Self-Evolving Adaptation (SEA)** algorithm adjusts runtime settings from authenticated observations, enabling Evolv-BFT to adapt to evolving mobile Byzantine adversaries and dynamic environments.
+- Its **[Multi-Pipeline Agreement (MPA)](src/evolvbft/consensus/hotstuff/)** architecture runs concurrent pipelines under a global order, providing a high-performance foundation and a rich adaptation space for self-evolution.
+- Its **[Dynamic Membership Reconfiguration (DMR)](src/evolvbft/consensus/reconfig/)** mechanism embeds seamless handover into pipelines to sustain consensus during membership changes.
+- Its **[Self-Evolving Adaptation (SEA)](src/evolvbft/adaptive/)** algorithm adjusts runtime settings from authenticated observations, enabling Evolv-BFT to adapt to evolving mobile Byzantine adversaries and dynamic environments.
 
 ## Run the prototype
 
@@ -57,13 +57,11 @@ Run `python3 deploy/run_local_cluster.py` for the cluster alone. It uses determi
 
 ## Build and test
 
-Follow each mechanism from the paper to its Go implementation and tests.
-
-| Mechanism | Implementation | Tests |
+| Mechanism | Go implementation | What the six quick-start tests check |
 | --- | --- | --- |
-| **MPA** | [Global ordering](src/evolvbft/consensus/hotstuff/orderer.go#L560) | [Rank calculation and invalid coordinates](src/evolvbft/types/rank_authority_test.go#L8) |
-| **DMR** | [Successor installation](src/evolvbft/consensus/reconfig/coordinator.go#L1059) and [recovery](src/evolvbft/consensus/reconfig/coordinator.go#L1877) | [Cross-pipeline recovery](src/evolvbft/consensus/reconfig/coordinator_test.go#L835) and [voting restrictions during recovery](src/evolvbft/consensus/reconfig/coordinator_test.go#L795) |
-| **SEA** | [Policy controller](src/evolvbft/adaptive/controller.go#L289) and [membership checks](src/evolvbft/adaptive/safety.go#L157) | [Score replay](src/evolvbft/adaptive/additive_policy_v1_test.go#L19), [action limits](src/evolvbft/adaptive/controller_test.go#L117) and [certified fault bound](src/evolvbft/adaptive/safety_hardening_test.go#L9) |
+| **MPA** | [Global ordering](src/evolvbft/consensus/hotstuff/orderer.go#L560) | With five pipelines, height 3 on pipeline 2 maps to [rank 17](src/evolvbft/types/rank_authority_test.go#L8). Invalid coordinates and mismatched ranks are rejected. |
+| **DMR** | [Successor installation](src/evolvbft/consensus/reconfig/coordinator.go#L1059) and [recovery](src/evolvbft/consensus/reconfig/coordinator.go#L1877) | Recovery installs the [same successor on every pipeline](src/evolvbft/consensus/reconfig/coordinator_test.go#L835) and [keeps voting disabled](src/evolvbft/consensus/reconfig/coordinator_test.go#L795) until reconciliation completes. |
+| **SEA** | [Policy controller](src/evolvbft/adaptive/controller.go#L289) and [membership checks](src/evolvbft/adaptive/safety.go#L157) | Reloading a policy reproduces [its score of 0.25 and each feature contribution](src/evolvbft/adaptive/additive_policy_v1_test.go#L19). The controller [raises a proposed committee size of 3 to 4](src/evolvbft/adaptive/controller_test.go#L117). Trust estimates [cannot lower the certified fault bound](src/evolvbft/adaptive/safety_hardening_test.go#L9). |
 
 Build the node and run the short Go test suite from the repository root.
 
@@ -102,7 +100,7 @@ The code calls a pipeline an `instance` or `lane`. With $K$ pipelines, a block a
 | --- | --- | --- |
 | $K$, $j$, $h$ | Pipeline count, zero-based pipeline index and local height | [`ExpectedGlobalRank`](src/evolvbft/types/rank_authority.go#L18) takes the arguments in the order $h, j, K$. |
 | $r$ | Global rank | [`SubmitCommitted`](src/evolvbft/consensus/hotstuff/orderer.go#L560) validates coordinates. [`NextDelivery`](src/evolvbft/consensus/hotstuff/orderer.go#L639) delivers blocks in order. |
-| $n_e$, $f_e$, $q_e = n_e - f_e$ | Validator count, fault bound and quorum in configuration $e$ | The demo uses four equal-weight validators with a fault bound of one. [`NewValidatorSet`](src/evolvbft/types/types.go#L1046) sets the voting threshold to three. |
+| $n_e$, $f_e$, $q_e = n_e - f_e$ | Validator count, fault bound and quorum in configuration $e$ | [`NewValidatorSet`](src/evolvbft/types/types.go#L1046) requires more than two thirds of the active voting power. In the demo, four equal-weight validators and a fault bound of one give a quorum of three. |
 
 <details>
 <summary>🧭 Protocol state, receipts and policy decisions</summary>

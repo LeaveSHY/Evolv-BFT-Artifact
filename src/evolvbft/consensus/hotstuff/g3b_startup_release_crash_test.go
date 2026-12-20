@@ -146,7 +146,7 @@ func TestG3BStartupDecisionVotingPublicationCrashCuts(t *testing.T) {
 			}
 			for _, required := range g3bRequiredReleaseArtifacts(cut) {
 				if _, statErr := os.Stat(filepath.Join(stateDir, required)); statErr != nil {
-					t.Fatalf("red G3-B evidence gap: child did not leave %s: %v", required, statErr)
+					t.Fatalf("cannot inspect required journal %s after worker exit: %v", required, statErr)
 				}
 			}
 

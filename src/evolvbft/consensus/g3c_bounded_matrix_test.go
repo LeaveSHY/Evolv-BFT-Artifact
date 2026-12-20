@@ -18,11 +18,11 @@ func TestG3CBoundedMatrixIncludesFourDomains(t *testing.T) {
 	want := []string{"state-sync", "activation", "gbc", "wal"}
 	got := g3cBoundedMatrixDomains()
 	if len(got) != len(want) {
-		t.Fatalf("bounded G3-C matrix domains=%d, want %d", len(got), len(want))
+		t.Fatalf("mutation matrix domains=%d, want %d", len(got), len(want))
 	}
 	for i := range want {
 		if got[i] != want[i] {
-			t.Fatalf("bounded G3-C matrix domain %d=%q, want %q", i, got[i], want[i])
+			t.Fatalf("mutation matrix domain %d=%q, want %q", i, got[i], want[i])
 		}
 	}
 }
@@ -207,7 +207,7 @@ func TestG3CStateSyncCertificateMutationMatrix(t *testing.T) {
 			}
 		})
 	}
-	t.Logf("G3-C finite StateSync V2 mutation cases: %d", len(cases))
+	t.Logf("StateSync V2 mutation cases: %d", len(cases))
 }
 
 type g3cActivationFixture struct {
@@ -387,7 +387,7 @@ func TestG3CActivationMembershipPayloadMutationMatrix(t *testing.T) {
 			}
 		})
 	}
-	t.Logf("G3-C finite activation membership mutation cases: %d", len(cases))
+	t.Logf("membership activation mutation cases: %d", len(cases))
 }
 
 // TestG3CGBCEntryAndPrefixMutationMatrix covers independent GBC transcript
@@ -461,7 +461,7 @@ func TestG3CGBCEntryAndPrefixMutationMatrix(t *testing.T) {
 			}
 		})
 	}
-	t.Logf("G3-C finite GBC entry fields=%d prefix shapes=%d", len(entryCases), len(prefixCases))
+	t.Logf("GBC entry fields=%d prefix shapes=%d", len(entryCases), len(prefixCases))
 }
 
 // TestG3CWALDomainPrefixMatrix exercises a finite durable sequence: committed
@@ -538,5 +538,5 @@ func TestG3CWALDomainPrefixMatrix(t *testing.T) {
 	if len(committedOld) != 2 {
 		t.Fatalf("recovered old committed blocks=%d, want 2 (speculative tail excluded)", len(committedOld))
 	}
-	t.Log("G3-C finite WAL sequence: predecessor committed prefix, speculative tail, successor cut, restart")
+	t.Log("WAL recovery sequence: predecessor committed prefix, speculative tail, successor cut, restart")
 }

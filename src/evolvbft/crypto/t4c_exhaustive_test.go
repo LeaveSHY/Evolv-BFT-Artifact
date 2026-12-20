@@ -126,5 +126,5 @@ func TestT4CExhaustiveExactDomainExposureAccounting(t *testing.T) {
 			}
 		}
 	}
-	t.Logf("T4-C exact-domain exposure instances: positive=%d domain-merge-controls=%d relabel-controls=%d", positiveInstances, negativeDomainMergeControls, negativeRelabelControls)
+	t.Logf("exact-domain exposure cases: positive=%d domain-merge-controls=%d relabel-controls=%d", positiveInstances, negativeDomainMergeControls, negativeRelabelControls)
 }

@@ -196,7 +196,7 @@ func TestG3CStartupReconciliationMutationMatrix(t *testing.T) {
 			instances++
 		}
 	}
-	t.Logf("G3-C bounded startup mutation matrix: %d deterministic vectors (%d lanes x %d mutations plus baselines)", instances, 3, len(mutations))
+	t.Logf("startup reconciliation: %d deterministic vectors (%d lanes x %d mutations plus baselines)", instances, 3, len(mutations))
 }
 
 func g3cStartupVectorWithLanes(t *testing.T, lanes uint64) StartupRecoveryVector {

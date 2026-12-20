@@ -41,5 +41,5 @@ func TestT4CExhaustiveRankLaneBijection(t *testing.T) {
 			t.Fatalf("laneCount=%d unique coordinate count=%d want=%d", laneCount, len(seen), wantCoordinates)
 		}
 	}
-	t.Logf("T4-C rank/lane instances: positive_coordinates=%d negative_rank_candidates=%d", positiveCoordinates, negativeCandidates)
+	t.Logf("rank and lane cases: positive_coordinates=%d negative_rank_candidates=%d", positiveCoordinates, negativeCandidates)
 }

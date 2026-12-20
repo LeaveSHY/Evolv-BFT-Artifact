@@ -135,7 +135,7 @@ func TestT4CExhaustiveQuorumAndBridgeWitnesses(t *testing.T) {
 		t.Fatal("strict bridge boundary had no finite exposure counterexample")
 	}
 
-	t.Logf("T4-C quorum instances: positive_pairs=%d positive_exposure_checks=%d negative_pairs=%d negative_exposure_checks=%d; bridge positive_checks=%d boundary_checks=%d", positivePairs, positiveExposureChecks, negativePairs, negativeExposureChecks, bridgePositiveChecks, bridgeBoundaryChecks)
+	t.Logf("quorum cases: positive_pairs=%d positive_exposure_checks=%d negative_pairs=%d negative_exposure_checks=%d; bridge positive_checks=%d boundary_checks=%d", positivePairs, positiveExposureChecks, negativePairs, negativeExposureChecks, bridgePositiveChecks, bridgeBoundaryChecks)
 }
 
 // TestT4CExhaustiveLaneCutCoordinates covers every small (rank,lane) pair
@@ -170,7 +170,7 @@ func TestT4CExhaustiveLaneCutCoordinates(t *testing.T) {
 			}
 		}
 	}
-	t.Logf("T4-C lane-cut coordinate instances: positive=%d negative_controls=%d", positive, negative)
+	t.Logf("lane-cut coordinate cases: positive=%d negative_controls=%d", positive, negative)
 }
 
 // TestT4CDynamicLaneCountHistoryMutationRejects exercises a valid two-lane
@@ -226,7 +226,7 @@ func TestT4CDynamicLaneCountHistoryMutationRejects(t *testing.T) {
 	if err := ValidateClusterActivationHistory([]ClusterActivationRecord{*firstRecord, *oneLaneRecord}); err == nil || !strings.Contains(err.Error(), "changes the lane count") {
 		t.Fatalf("dynamic lane-count mutation was not rejected at the history gate: %v", err)
 	}
-	t.Logf("T4-C dynamic lane history instances: valid_fixed_count=1 rejected_mutation=1 previous_lanes=%d mutated_lanes=%d", len(firstRecord.Lanes), len(oneLaneRecord.Lanes))
+	t.Logf("dynamic lane history cases: valid_fixed_count=1 rejected_mutation=1 previous_lanes=%d mutated_lanes=%d", len(firstRecord.Lanes), len(oneLaneRecord.Lanes))
 }
 
 func TestT4CDuplicateTransitionHistoryReplayRejects(t *testing.T) {

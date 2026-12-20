@@ -75,5 +75,5 @@ func TestT4CExhaustiveIdentityUnionAndDuplicateControls(t *testing.T) {
 			}
 		}
 	}
-	t.Logf("T4-C identity-union instances: valid_pairs=%d overlapping_pairs=%d duplicate_controls=%d", positiveInstances, overlapInstances, duplicateControls)
+	t.Logf("identity-union cases: valid_pairs=%d overlapping_pairs=%d duplicate_controls=%d", positiveInstances, overlapInstances, duplicateControls)
 }
