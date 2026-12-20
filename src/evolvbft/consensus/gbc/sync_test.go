@@ -517,9 +517,8 @@ func TestSyncResponseValidatesWholeBatchBeforeApplyingAnyEntry(t *testing.T) {
 
 func TestSyncResponseApplyFailureIsAtomicAndRetainsPending(t *testing.T) {
 	_, requester, _, _, _, responseMessage, _ := prepareSyncPair(t)
-	// The semantic checks intentionally do not consume local commit locks. This
-	// makes the second apply fail only after the first entry would otherwise have
-	// been published, exposing a partial-batch transaction bug.
+	// A local commit lock rejects the second entry during application.
+	// The first entry and pending request must remain unchanged.
 	conflictingCommitLock := sha256.Sum256([]byte("conflicting-local-commit-lock"))
 	requester.mu.Lock()
 	requester.signedDigests[voteRecordKey{Height: 2, View: 0, Phase: AttestationCommit}] = conflictingCommitLock

@@ -13,18 +13,18 @@ import (
 type w2FailingNodeStateStore struct{}
 
 func (w2FailingNodeStateStore) Load() (*NodeState, error) {
-	return nil, errors.New("W2 injected durable GBC state load failure")
+	return nil, errors.New("injected durable GBC state load failure")
 }
 
 func (w2FailingNodeStateStore) Save(NodeState) error {
-	return errors.New("W2 injected durable GBC state save failure")
+	return errors.New("injected durable GBC state save failure")
 }
 
 func w2DurablePrefixFixture(t *testing.T) (*Node, *MemoryNodeStateStore, reconfig.CertifiedGBCPrefixEvidence, types.IdentityRetirementCertificate) {
 	t.Helper()
 	committee, err := NewGenesisCommitteeConfig([]uint64{1, 2, 3, 4}, 1)
 	if err != nil {
-		t.Fatalf("construct W2 committee: %v", err)
+		t.Fatalf("construct committee: %v", err)
 	}
 	committee.Version = 1
 	store := NewMemoryNodeStateStore()
@@ -38,7 +38,7 @@ func w2DurablePrefixFixture(t *testing.T) (*Node, *MemoryNodeStateStore, reconfi
 		VerifyFunc:        defaultVerifyFunc,
 	}, nil, store)
 	if err != nil {
-		t.Fatalf("construct W2 GBC node: %v", err)
+		t.Fatalf("construct GBC node: %v", err)
 	}
 	transitionDigest := reconfig.CanonicalTransitionDigest(reconfig.Transition{
 		Version: 2, OldConfigID: 1, NewConfigID: 2,
@@ -58,7 +58,7 @@ func w2DurablePrefixFixture(t *testing.T) (*Node, *MemoryNodeStateStore, reconfi
 		AuthorityStateDigest:     bytes.Repeat([]byte{0x33}, 32),
 	})
 	if err != nil {
-		t.Fatalf("marshal W2 membership payload: %v", err)
+		t.Fatalf("marshal membership payload: %v", err)
 	}
 	entry := Entry{
 		Height:            1,
@@ -85,16 +85,16 @@ func w2DurablePrefixFixture(t *testing.T) (*Node, *MemoryNodeStateStore, reconfi
 	node.mu.Lock()
 	if err := node.applyCommittedEntryLocked(entry); err != nil {
 		node.mu.Unlock()
-		t.Fatalf("persist W2 committed entry: %v", err)
+		t.Fatalf("persist committed entry: %v", err)
 	}
 	node.mu.Unlock()
 	height, prefixDigest, err := node.log.CommittedPrefix()
 	if err != nil {
-		t.Fatalf("read W2 prefix: %v", err)
+		t.Fatalf("read prefix: %v", err)
 	}
 	commitCertificate, err := node.log.CommitCertificate(entry.Height, 2)
 	if err != nil {
-		t.Fatalf("build W2 commit certificate: %v", err)
+		t.Fatalf("build commit certificate: %v", err)
 	}
 	evidence := reconfig.CertifiedGBCPrefixEvidence{
 		Version:               1,
@@ -174,11 +174,11 @@ func TestW2DurablePrefixVerifierReloadsStateAndRejectsMismatch(t *testing.T) {
 	node, store, evidence, retirement := w2DurablePrefixFixture(t)
 	state, err := store.Load()
 	if err != nil || state == nil {
-		t.Fatalf("load W2 state for mutation: state=%v err=%v", state, err)
+		t.Fatalf("load state for mutation: state=%v err=%v", state, err)
 	}
 	state.CommittedEntries[0].Payload = []byte(`{"transition":"substituted"}`)
 	if err := store.Save(*state); err != nil {
-		t.Fatalf("persist W2 stale-state mutation: %v", err)
+		t.Fatalf("persist stale-state mutation: %v", err)
 	}
 	if err := node.VerifyCertifiedGBCPrefixEvidence(evidence, retirement); err == nil {
 		t.Fatal("verifier accepted a durable prefix that disagrees with the live node image")

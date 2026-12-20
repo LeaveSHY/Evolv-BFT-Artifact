@@ -122,12 +122,9 @@ func TestG4TechnicalConflictingSuccessorSetEnumeration(t *testing.T) {
 	}
 }
 
-// TestG4TechnicalCertifiedInstallCrashCutDetectsMixedLocalView injects a
-// durable successor-anchor conflict into the second lane after the first lane
-// has passed validation.  The activation API is expected to be all-or-nothing:
-// an error must not leave one local lane on the successor while another stays
-// on the predecessor.  If this test fails, the failure is a production gap;
-// the test intentionally does not repair production wiring.
+// TestG4TechnicalCertifiedInstallCrashCutDetectsMixedLocalView checks that
+// a conflicting successor anchor on the second lane prevents the first
+// lane from advancing its epoch or changing its signing domain.
 func TestG4TechnicalCertifiedInstallCrashCutDetectsMixedLocalView(t *testing.T) {
 	left := buildFullEngine(t, 0, 2)
 	right := buildFullEngine(t, 1, 2)
@@ -181,6 +178,6 @@ func TestG4TechnicalCertifiedInstallCrashCutDetectsMixedLocalView(t *testing.T) 
 	barrier.Abort()
 
 	if left.currentEpoch != oldLeftEpoch || !left.blockTree.domain.Equal(oldLeftDomain) {
-		t.Fatalf("P1 mixed-local-install crash cut: first lane advanced despite second-lane rejection: epoch=%d domain=%+v", left.currentEpoch, left.blockTree.domain)
+		t.Fatalf("first lane advanced despite second-lane rejection: epoch=%d domain=%+v", left.currentEpoch, left.blockTree.domain)
 	}
 }

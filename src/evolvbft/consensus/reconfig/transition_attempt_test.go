@@ -34,8 +34,8 @@ func (s cutAttemptStore) CompareAndInstall(uint64, ClusterActivationRecord) erro
 	return errors.New("injected activation record cut")
 }
 
-// Every restart uses new file handles and the original predecessor registries.
-// These tests establish coordinator recovery, not full business-effect recovery.
+// Each restart reopens the journal with the original predecessor registries.
+// These checks cover coordinator recovery. Application effects are separate.
 func TestAuthenticatedAttemptFileRestartAtEachWrite(t *testing.T) {
 	cases := []struct {
 		name   string

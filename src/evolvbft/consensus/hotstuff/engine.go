@@ -2924,7 +2924,7 @@ func (e *Engine) buildProposalBlockWithSnapshot(certs []*types.VertexCertificate
 		e.nodeID,
 		int64(snapshot.rank),
 		snapshot.highQC,
-		snapshot.seed, // Phase 5: Include Randomness
+		snapshot.seed, // Use the seed from the same proposal snapshot.
 	)
 	block.ConfigID = snapshot.configID
 	block.LaneID = e.instanceID
@@ -3079,7 +3079,7 @@ func (e *Engine) onBlockCommitted(block *types.Block) {
 		}
 	}
 
-	// Phase 5: GC old vote collectors to prevent memory leak at 1000-node scale.
+	// Release completed vote collectors and those from stale views.
 	e.gcVoteCollectors()
 
 	// Publish CommitQC to the Global Beacon Chain.

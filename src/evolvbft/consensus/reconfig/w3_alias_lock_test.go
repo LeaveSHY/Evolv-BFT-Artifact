@@ -8,10 +8,8 @@ import (
 	"time"
 )
 
-// TestW3JournalLockSerializesHardLinkAlias is the shortest reproduction of
-// the lock-identity bug: canonical and alias are different path strings but
-// name the same regular file. A path-derived sidecar gives them different
-// locks, so the second acquisition returns while the first one is held.
+// TestW3JournalLockSerializesHardLinkAlias checks that two paths to one
+// journal share a lock. The second acquisition must wait for the first release.
 func TestW3JournalLockSerializesHardLinkAlias(t *testing.T) {
 	root := t.TempDir()
 	canonical := filepath.Join(root, "canonical", "transition.journal")

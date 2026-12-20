@@ -51,7 +51,7 @@ func w2RetirementCertificate(t *testing.T, privateKey ed25519.PrivateKey, identi
 		IssuerKeyID:       testDeploymentAuthorityKeyID,
 	}
 	if err := types.SignIdentityRetirementCertificate(&certificate, privateKey); err != nil {
-		t.Fatalf("sign W2 retirement certificate: %v", err)
+		t.Fatalf("sign retirement certificate: %v", err)
 	}
 	return certificate
 }
@@ -65,7 +65,7 @@ func w2RetirementLedger(t *testing.T, proven []uint64) (DeploymentFaultLedger, e
 		Budget:     CertifiedFaultBudget{Value: 1, Version: 1, ProvenByzantine: append([]uint64(nil), proven...)},
 	}}, 1, []uint64{101, 102, 103, 104}, 1, 0, authority)
 	if err != nil {
-		t.Fatalf("construct W2 retirement ledger: %v", err)
+		t.Fatalf("construct retirement ledger: %v", err)
 	}
 	return ledger, privateKey
 }
@@ -74,7 +74,7 @@ func w2LedgerBytes(t *testing.T, ledger DeploymentFaultLedger) []byte {
 	t.Helper()
 	payload, err := ledger.MarshalCanonical()
 	if err != nil {
-		t.Fatalf("marshal W2 ledger: %v", err)
+		t.Fatalf("marshal ledger: %v", err)
 	}
 	return payload
 }
@@ -90,16 +90,16 @@ func w2InstallPrefixGate(t *testing.T, ledger *DeploymentFaultLedger, prefix *re
 			!bytes.Equal(actual.TransitionDigest, expected.TransitionDigest) ||
 			!bytes.Equal(actual.PrefixDigest, expected.PrefixDigest) ||
 			!bytes.Equal(actual.RetirementEntryDigest, expected.RetirementEntryDigest) {
-			return errors.New("W2 verifier observed a stale or substituted GBC prefix")
+			return errors.New("verifier observed a stale or substituted GBC prefix")
 		}
 		expectedDigest := expected.RetirementEvidenceDigest(certificate.IdentityID)
 		if !bytes.Equal(certificate.EvidenceDigest, expectedDigest[:]) {
-			return errors.New("W2 verifier observed an unbound retirement certificate")
+			return errors.New("verifier observed an unbound retirement certificate")
 		}
 		return nil
 	})
 	if err != nil {
-		t.Fatalf("configure W2 prefix gate: %v", err)
+		t.Fatalf("configure prefix gate: %v", err)
 	}
 }
 

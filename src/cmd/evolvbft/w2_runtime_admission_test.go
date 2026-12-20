@@ -26,14 +26,14 @@ type w2RuntimeToggleStore struct {
 
 func (s *w2RuntimeToggleStore) Load() (*gbc.NodeState, error) {
 	if s == nil || s.failLoad {
-		return nil, errors.New("W2 runtime injected durable GBC reload failure")
+		return nil, errors.New("runtime injected durable GBC reload failure")
 	}
 	return s.base.Load()
 }
 
 func (s *w2RuntimeToggleStore) Save(state gbc.NodeState) error {
 	if s == nil || s.base == nil {
-		return errors.New("W2 runtime durable GBC store is unavailable")
+		return errors.New("runtime durable GBC store is unavailable")
 	}
 	return s.base.Save(state)
 }
@@ -58,7 +58,7 @@ func w2RuntimeAdmissionFixtureForTest(t *testing.T) w2RuntimeAdmissionFixture {
 
 	committee, err := gbc.NewCommitteeConfig(1, []uint64{100}, 0, nil)
 	if err != nil {
-		t.Fatalf("construct W2 runtime GBC committee: %v", err)
+		t.Fatalf("construct runtime GBC committee: %v", err)
 	}
 	baseStore := gbc.NewMemoryNodeStateStore()
 	store := &w2RuntimeToggleStore{base: baseStore}
@@ -69,7 +69,7 @@ func w2RuntimeAdmissionFixtureForTest(t *testing.T) w2RuntimeAdmissionFixture {
 		Committee: &committee,
 	}, transports[0], store)
 	if err != nil {
-		t.Fatalf("construct W2 runtime GBC node: %v", err)
+		t.Fatalf("construct runtime GBC node: %v", err)
 	}
 	node.Start()
 	t.Cleanup(node.Stop)
@@ -93,15 +93,15 @@ func w2RuntimeAdmissionFixtureForTest(t *testing.T) w2RuntimeAdmissionFixture {
 		AuthorityStateDigest:     bytesForW2Runtime(0x33),
 	})
 	if err != nil {
-		t.Fatalf("marshal W2 runtime membership payload: %v", err)
+		t.Fatalf("marshal runtime membership payload: %v", err)
 	}
 	commit, err := node.ProposeOrAwaitMembership(payload, newConfigID, time.Second)
 	if err != nil {
-		t.Fatalf("commit W2 runtime membership entry: %v", err)
+		t.Fatalf("commit runtime membership entry: %v", err)
 	}
 	prefixHeight, prefixDigest, err := node.Log().CommittedPrefix()
 	if err != nil {
-		t.Fatalf("read W2 runtime GBC prefix: %v", err)
+		t.Fatalf("read runtime GBC prefix: %v", err)
 	}
 	evidence := reconfig.CertifiedGBCPrefixEvidence{
 		Version:               1,
@@ -132,11 +132,11 @@ func w2RuntimeAdmissionFixtureForTest(t *testing.T) w2RuntimeAdmissionFixture {
 		PublicKeys:        map[string]ed25519.PublicKey{"w2-runtime-authority": append(ed25519.PublicKey(nil), authorityPublic...)},
 	})
 	if err != nil {
-		t.Fatalf("construct W2 runtime deployment ledger: %v", err)
+		t.Fatalf("construct runtime deployment ledger: %v", err)
 	}
 	ledgerAuthority, err := adaptive.NewDeploymentFaultLedgerAuthority(ledger)
 	if err != nil {
-		t.Fatalf("construct W2 runtime ledger authority: %v", err)
+		t.Fatalf("construct runtime ledger authority: %v", err)
 	}
 	validators := make(map[uint64]*types.Validator, len(newMembers))
 	for _, id := range newMembers {
@@ -169,16 +169,16 @@ func w2RuntimeAdmissionFixtureForTest(t *testing.T) w2RuntimeAdmissionFixture {
 		IdentityID: 1, EvidenceDigest: append([]byte(nil), evidenceDigest[:]...), IssuerKeyID: "w2-runtime-authority",
 	}
 	if err := types.SignIdentityRetirementCertificate(&retirement, authorityPrivate); err != nil {
-		t.Fatalf("sign W2 runtime retirement certificate: %v", err)
+		t.Fatalf("sign runtime retirement certificate: %v", err)
 	}
 	retirements := []types.IdentityRetirementCertificate{retirement}
 	budget, err := ledger.NextPipelineBudget(0, oldConfigID, newConfigID, newMembers, retirements)
 	if err != nil {
-		t.Fatalf("derive signed W2 runtime successor budget: %v", err)
+		t.Fatalf("derive signed runtime successor budget: %v", err)
 	}
 	authorityState, err := ledgerAuthority.BuildSuccessorState(request, budget, retirements)
 	if err != nil {
-		t.Fatalf("build W2 runtime successor authority state: %v", err)
+		t.Fatalf("build runtime successor authority state: %v", err)
 	}
 	return w2RuntimeAdmissionFixture{
 		validator: runtimeActivationAuthorityStateValidator{ledger: ledgerAuthority, gbc: node},

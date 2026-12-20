@@ -55,9 +55,9 @@ type InstanceState struct {
 	CertifiedBudgetVersion uint64
 }
 
-// BFTQuorumThreshold returns the minimum validators needed for instance with f faults.
-// For BFT: n >= 3f + 1, so min validators = 3f + 1 where f = (n-1)/3.
-// This is the tightest bound: we need at least 4 for f=1.
+// BFTQuorumThreshold returns the minimum validator count for the fault budget.
+// For example, tolerating one faulty validator requires at least four members.
+// The vote threshold is computed separately for the installed validator set.
 func BFTQuorumThreshold(targetFaults int) int {
 	return 3*targetFaults + 1
 }

@@ -21,7 +21,7 @@ func appendW3JournalState(journal *FileCertifiedTransitionJournal, state Transit
 	case TransitionJournalInstalled:
 		return journal.AppendInstalled(certificate)
 	default:
-		return errors.New("unsupported W3 journal test state")
+		return errors.New("unsupported journal test state")
 	}
 }
 

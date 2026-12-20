@@ -8,14 +8,23 @@ The eight TLA+ models isolate protocol rules and interfaces from the *Bounded Mo
 
 Use Python 3.10+ and Java on your path. The reference run used Python 3.10, Java 22 and TLC 2.19. Download [tla2tools.jar from TLA+ Tools v1.7.4](https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar). The runner checks the file's SHA-256 digest before starting Java.
 
-From the repository root, run a single case or the full suite. Replace the example path with the downloaded file. On Windows, use `python` in place of `python3`.
+Run these commands from the repository root. Replace the example path with the downloaded file. On Windows, use `python` in place of `python3`.
+
+**🔎 Compare two configurations**
 
 ```sh
-python3 tla/check.py --jar /path/to/tla2tools.jar --case control_positive
+python3 tla/check.py --jar /path/to/tla2tools.jar --case control_positive --case control_omit_barrier
+```
+
+Both cases use [the same control model](models/GeneratedControl.tla). With the [original rules](configs/control_positive.cfg), the model checker explores **26,170 distinct states** without an error. [Disabling the report barrier](configs/control_omit_barrier.cfg) produces a counterexample to `PreparedCoverage`. The expected summary is `2/2 cases matched their expected outcomes.`
+
+**📋 Run all cases**
+
+```sh
 python3 tla/check.py --jar /path/to/tla2tools.jar
 ```
 
-The first command explores **26,170** distinct states. The full run ends with `36/36 cases matched their expected outcomes.` Each case uses one worker, a 256 MiB Java heap limit and a 600-second timeout. Use `--timeout` to change the limit in seconds.
+The full run ends with `36/36 cases matched their expected outcomes.` Each case uses one worker, a 256 MiB Java heap limit and a 600-second timeout. Use `--timeout` to change the limit in seconds.
 
 The runner prints the directory containing a full TLC log per case and a new `results.csv`. Use `--output PATH` to select a new directory. Each row identifies the inputs `models/<module>.tla` and `configs/<case>.cfg` by name and digest.
 

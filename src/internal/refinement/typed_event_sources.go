@@ -215,9 +215,8 @@ func validateCanonicalBlockPayloadValueV2(payload CanonicalBlockProposalPayloadV
 	return nil
 }
 
-// validateCanonicalBlockV2 is also used by the production lane WAL reader.
-// It intentionally checks only evidence available in one block frame; a
-// multi-block prefix checker is still needed to prove a whole deployment.
+// validateCanonicalBlockV2 checks the fields available in a single log frame.
+// Verifying continuity across frames requires the ordered block prefix.
 func validateCanonicalBlockV2(block *types.Block) error {
 	if block == nil {
 		return errors.New("block is nil")

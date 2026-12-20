@@ -159,7 +159,7 @@ func entriesToWireEntries(entries []Entry) []WireEntry {
 	return wires
 }
 
-// NewP2PTransport creates a production-ready GBC transport over a P2P network.
+// NewP2PTransport connects a GBC node to the configured peer network.
 func NewP2PTransport(cfg P2PTransportConfig) (*P2PTransport, error) {
 	if cfg.Network == nil {
 		return nil, fmt.Errorf("gbc: P2PNetwork is required")

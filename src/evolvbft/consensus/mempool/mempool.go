@@ -289,11 +289,8 @@ func (mp *Mempool) createVertex() {
 	mp.vertices[v.Hash] = v
 	logger.Info("Created Vertex %x (Round %d) with %d txs", v.Hash[:4], v.Round, len(txs))
 
-	// Create vertex certificate with only the author's own signature.
-	// In this architecture, vertex certificates serve as proof-of-authorship;
-	// BFT safety is provided by the block-level QC (2f+1 votes on the proposal
-	// that includes these vertices). This avoids the prior bug of forging
-	// all validators' signatures locally.
+	// The vertex carries its author's signature. Validators vote on the
+	// enclosing block, whose quorum certificate attests to the proposal.
 	cert := types.NewVertexCertificate(v.Hash, v.Epoch, v.Round)
 	cert.AddSignature(mp.nodeID, v.Signature)
 

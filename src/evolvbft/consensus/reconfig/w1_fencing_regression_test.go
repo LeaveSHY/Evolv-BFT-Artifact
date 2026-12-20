@@ -13,7 +13,7 @@ type w1FailLoadClusterActivationStore struct {
 
 func (s *w1FailLoadClusterActivationStore) Load() (*ClusterActivationRecord, error) {
 	if s == nil {
-		return nil, errors.New("nil W1 activation store")
+		return nil, errors.New("nil activation store")
 	}
 	if s.fail {
 		s.fail = false
@@ -24,7 +24,7 @@ func (s *w1FailLoadClusterActivationStore) Load() (*ClusterActivationRecord, err
 
 func (s *w1FailLoadClusterActivationStore) CompareAndInstall(expectedInstalledVersion uint64, next ClusterActivationRecord) error {
 	if s == nil || s.inner == nil {
-		return errors.New("nil W1 activation store")
+		return errors.New("nil activation store")
 	}
 	return s.inner.CompareAndInstall(expectedInstalledVersion, next)
 }

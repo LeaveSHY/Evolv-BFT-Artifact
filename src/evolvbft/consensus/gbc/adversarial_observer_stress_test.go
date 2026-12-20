@@ -41,14 +41,9 @@ func (r *recordingTransport) sentCount() int {
 	return len(r.sent)
 }
 
-// TestAdversarialObserverTamperingStress rigorously attacks an observer replica
-// across 6 attack vectors:
-// 1. Fabricated PrepareCert with randomized Byzantine signatures
-// 2. Legitimate PrepareCert under committee member ID masquerade (NodeID=1, Observer=true)
-// 3. Flooding with 1,000 malformed/future/historical PrepareCert messages
-// 4. Injected direct checkAndPrepare call with forged pendingEntry
-// 5. Injected Proposal + Quorum PrepareVotes to trick state machine into checkAndPrepare
-// 6. Verification of clean catch-up on valid MsgCommitted vs rejection on forged MsgCommitted
+// TestAdversarialObserverTamperingStress verifies that an observer with
+// committee credentials can learn valid commits without voting or sending
+// messages in response to proposals, votes or prepare certificates.
 func TestAdversarialObserverTamperingStress(t *testing.T) {
 	committee, domain, registry, signers := secureGBCFixture(t)
 	observed := &observedCertifiedSigner{ConsensusSigner: signers[1]}
@@ -71,9 +66,7 @@ func TestAdversarialObserverTamperingStress(t *testing.T) {
 		t.Fatalf("failed to create observer node: %v", err)
 	}
 
-	// -------------------------------------------------------------------------
-	// Attack Vector 1: Fabricated PrepareCert with randomized Byzantine bytes
-	// -------------------------------------------------------------------------
+	// Reject prepare certificates with random signatures.
 	for i := 0; i < 50; i++ {
 		randomBytes := make([]byte, 32)
 		rand.Read(randomBytes)
@@ -105,15 +98,13 @@ func TestAdversarialObserverTamperingStress(t *testing.T) {
 	}
 
 	if observed.calls != 0 {
-		t.Fatalf("[Attack 1 Failed] Observer emitted %d signatures on forged PrepareCerts", observed.calls)
+		t.Fatalf("observer emitted %d signatures on forged PrepareCerts", observed.calls)
 	}
 	if tx.sentCount() != 0 {
-		t.Fatalf("[Attack 1 Failed] Observer transmitted %d messages on forged PrepareCerts", tx.sentCount())
+		t.Fatalf("observer transmitted %d messages on forged PrepareCerts", tx.sentCount())
 	}
 
-	// -------------------------------------------------------------------------
-	// Attack Vector 2: Legitimate PrepareCert under masqueraded identity
-	// -------------------------------------------------------------------------
+	// A valid prepare certificate does not grant an observer voting rights.
 	prepared := Entry{
 		Height:            node.Height(),
 		View:              node.CurrentView(),
@@ -149,21 +140,19 @@ func TestAdversarialObserverTamperingStress(t *testing.T) {
 	}))
 
 	if observed.calls != 0 {
-		t.Fatalf("[Attack 2 Failed] Observer emitted %d signatures on valid PrepareCert", observed.calls)
+		t.Fatalf("observer emitted %d signatures on valid PrepareCert", observed.calls)
 	}
 	if tx.sentCount() != 0 {
-		t.Fatalf("[Attack 2 Failed] Observer broadcasted %d messages on valid PrepareCert", tx.sentCount())
+		t.Fatalf("observer broadcast %d messages on valid PrepareCert", tx.sentCount())
 	}
 	if len(node.pending) != 0 {
-		t.Fatalf("[Attack 2 Failed] Observer leaked pending entry: %d", len(node.pending))
+		t.Fatalf("observer leaked pending entry: %d", len(node.pending))
 	}
 	if len(node.signedDigests) != 0 {
-		t.Fatalf("[Attack 2 Failed] Observer stored signed digest locks: %d", len(node.signedDigests))
+		t.Fatalf("observer stored signed digest locks: %d", len(node.signedDigests))
 	}
 
-	// -------------------------------------------------------------------------
-	// Attack Vector 3: Flooding with 1,000 malformed/future/cross-epoch PrepareCerts
-	// -------------------------------------------------------------------------
+	// Exercise 1,000 unsigned entries across heights, views and epochs.
 	for h := uint64(0); h < 200; h++ {
 		for v := uint64(0); v < 5; v++ {
 			badEntry := Entry{
@@ -184,12 +173,10 @@ func TestAdversarialObserverTamperingStress(t *testing.T) {
 		}
 	}
 	if observed.calls != 0 || tx.sentCount() != 0 {
-		t.Fatalf("[Attack 3 Failed] Flooding caused observer to leak signatures: calls=%d sent=%d", observed.calls, tx.sentCount())
+		t.Fatalf("observer responded to invalid certificates: calls=%d sent=%d", observed.calls, tx.sentCount())
 	}
 
-	// -------------------------------------------------------------------------
-	// Attack Vector 4: Forged proposal + Quorum prepare votes (MsgPropose + MsgAttest)
-	// -------------------------------------------------------------------------
+	// Deliver a signed proposal and three prepare votes to the observer.
 	propEntry := Entry{
 		Height:            node.Height(),
 		View:              node.CurrentView(),
@@ -234,12 +221,10 @@ func TestAdversarialObserverTamperingStress(t *testing.T) {
 	}
 
 	if observed.calls != 0 || tx.sentCount() != 0 {
-		t.Fatalf("[Attack 4 Failed] Proposal/Votes sequence trick observer into signing: calls=%d sent=%d", observed.calls, tx.sentCount())
+		t.Fatalf("observer responded to a proposal and prepare votes: calls=%d sent=%d", observed.calls, tx.sentCount())
 	}
 
-	// -------------------------------------------------------------------------
-	// Attack Vector 5: Legitimate Commit Broadcast allows Catch-up
-	// -------------------------------------------------------------------------
+	// A valid commit advances the observer without a local signature.
 	initialHeight := node.Height()
 	committed := cloneEntry(prepared)
 	commitDigest := commitDigestForEntry(committed)
@@ -261,19 +246,16 @@ func TestAdversarialObserverTamperingStress(t *testing.T) {
 	}))
 
 	if node.Height() != initialHeight+1 {
-		t.Fatalf("[Attack 5 Failed] Observer failed to catch up to valid committed entry: height=%d expected=%d", node.Height(), initialHeight+1)
+		t.Fatalf("observer failed to catch up to valid committed entry: height=%d expected=%d", node.Height(), initialHeight+1)
 	}
 	if observed.calls != 0 || tx.sentCount() != 0 {
-		t.Fatalf("[Attack 5 Failed] Observer emitted signatures during catch up: calls=%d sent=%d", observed.calls, tx.sentCount())
+		t.Fatalf("observer emitted signatures during catch up: calls=%d sent=%d", observed.calls, tx.sentCount())
 	}
 
-	// -------------------------------------------------------------------------
-	// Attack Vector 6: Forged Commit Broadcast is Rejected without advancing height
-	// -------------------------------------------------------------------------
+	// Reusing attestations for a different height and payload must fail.
 	forgedCommit := cloneEntry(committed)
 	forgedCommit.Height = node.Height()
 	forgedCommit.Payload = []byte("poisoned-committed-entry")
-	// Notice CommitAttestations belong to original payload, so verification will fail
 	node.handleCommitted(authenticatedGBCMessage(Message{
 		Type:     MsgCommitted,
 		SenderID: 0,
@@ -281,6 +263,6 @@ func TestAdversarialObserverTamperingStress(t *testing.T) {
 	}))
 
 	if node.Height() != initialHeight+1 {
-		t.Fatalf("[Attack 6 Failed] Observer accepted forged commit: height=%d", node.Height())
+		t.Fatalf("observer accepted forged commit: height=%d", node.Height())
 	}
 }

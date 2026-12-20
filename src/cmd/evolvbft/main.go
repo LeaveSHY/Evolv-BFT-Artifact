@@ -1002,11 +1002,9 @@ func main() {
 	if err := exec.SetCertifiedInstallationAuthority(strictInstallationAuthority); err != nil && startupConfigurationErr == nil {
 		startupConfigurationErr = fmt.Errorf("install executor certified installation authority: %w", err)
 	}
-	// GBC is consulted only for a decoded membership transition, but that
-	// transition is an ordered execution barrier.  If GBC stalls at the barrier,
-	// the old voting configuration remains safe while later ordered application
-	// effects are held; skipping the barrier would change deterministic state and
-	// is not claimed as an availability guarantee.
+	// A membership transition requires an ordered GBC checkpoint.
+	// If publication stalls, later application effects wait at the barrier
+	// and the old voting configuration remains in force.
 	if err := exec.SetCertifiedActivationBarrier(func(block *types.Block, activationRank uint64) error {
 		if originalApplication != nil {
 			return errors.New("original batch activation requires an authenticated successor execution contract")
@@ -1172,12 +1170,9 @@ func main() {
 				appliedOut, applyErr := applyOrderedOutput(out, exec)
 				if applyErr != nil {
 					if errors.Is(applyErr, hotstuff.ErrOrderedBlockOutsideInstalledDomain) && out.Block != nil {
-						// A predecessor tail that survives a cut is a deterministic
-						// no-op.  Persist an application-owned terminal no-op receipt
-						// before acknowledging the rank; do not fabricate an executor
-						// rejection whose application digest is missing.  The no-op
-						// output deliberately carries a canonical no-op hash, while the
-						// ACK retains delivery.Hash as the original committed identity.
+						// Persist the predecessor tail as an application no-op before
+						// acknowledging the rank. Its receipt binds the canonical no-op
+						// hash, while the acknowledgement retains the committed hash.
 						noOpOutput := predecessorTailNoOpOutput(out)
 						noOp, noOpErr := exec.ApplyOrderedNoOp(noOpOutput, predecessorTailNoOpReason)
 						if noOpErr != nil {

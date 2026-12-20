@@ -193,9 +193,8 @@ func TestAuthenticatedOutsiderCannotRelayCommittedEntryOverP2P(t *testing.T) {
 	}
 	network.authenticated <- AuthenticatedP2PMessage{PeerID: outsiderID, Data: wire}
 
-	// Ensure the authenticated P2P reader consumed the injected frame, then
-	// give the Node loop a bounded opportunity to process it. Under the bug,
-	// the commit callback fires and the committed prefix/state advance.
+	// Wait for the reader to consume the frame, then check that an outsider
+	// cannot trigger the commit callback or advance the committed prefix.
 	if !waitFor(t, time.Second, func() bool { return len(network.authenticated) == 0 }) {
 		t.Fatal("authenticated P2P reader did not consume outsider frame")
 	}
