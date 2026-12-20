@@ -9,12 +9,8 @@ import (
 	"evolvbft/evolvbft/types"
 )
 
-// TestDurableAuthorityRejectsSelfConsistentCertificateFieldSubstitutions is
-// intentionally a red test against the old context-free rotation path.  Each
-// mutation below is re-signed by the fixture, so the candidate certificate is
-// internally self-consistent.  The durable authority seed still names only
-// the original entry digest; a certificate cannot replace the verifier-owned
-// StateSync V2 tuple by replacing a field and signing the replacement.
+// Each modified certificate is signed again. The verifier must still bind
+// the state-sync fields to the original entry named by the durable seed.
 func TestDurableAuthorityRejectsSelfConsistentCertificateFieldSubstitutions(t *testing.T) {
 	tests := []struct {
 		name   string

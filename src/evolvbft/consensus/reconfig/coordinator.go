@@ -142,8 +142,8 @@ type CertifiedActivationCoordinatorConfig struct {
 	Unfence func()
 	// UnfenceWithError is the fail-closed callback used by production runtimes.
 	// The coordinator clears its own fence only after this callback confirms that
-	// the complete consumer release succeeded. Unfence remains for compatibility
-	// fixtures whose historical callback cannot report an error.
+	// the complete consumer release succeeded. Test fixtures may use Unfence
+	// when the callback has no error return.
 	UnfenceWithError func() error
 }
 

@@ -698,8 +698,7 @@ func (r *evolvbftAdaptiveRuntime) buildTrustSnapshotsWithBayesian(reputation *ho
 			sort.Slice(snapshots, func(i, j int) bool {
 				return snapshots[i].NodeID < snapshots[j].NodeID
 			})
-			// Publish local trust to cross-instance aggregator.
-			// In production, this report travels via GBC EntryTrust messages.
+			// Feed each pipeline's local trust snapshot directly to the in-process aggregator.
 			if r.trustAgg != nil && len(r.engines) > 0 {
 				for _, engine := range r.engines {
 					if engine == nil {

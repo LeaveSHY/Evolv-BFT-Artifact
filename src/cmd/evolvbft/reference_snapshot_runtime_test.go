@@ -108,8 +108,8 @@ func runtimeReferenceSnapshotBinding(version uint64) reconfig.StateSnapshot {
 
 func runtimeReferenceSnapshotCertificate(t *testing.T, f runtimeReferenceSnapshotFixture, snapshot reconfig.StateSnapshot, app *hotstuff.FileDurableApplication) (types.StateSyncCertificate, types.StateSyncAuthorityContextV2, *ebcrypto.KeyRegistry, ebcrypto.ConsensusSignerProvider) {
 	t.Helper()
-	// The certified fixture is constructed in advance to exercise consumption
-	// and crash ordering. This is not a proof of the distributed issuance flow.
+	// Build the certificate locally to isolate snapshot consumption and
+	// crash ordering from distributed certificate issuance.
 	digest := reconfig.StateSnapshotDigest(snapshot)
 	context := types.StateSyncAuthorityContextV2{TransitionVersion: snapshot.TransitionVersion, OldConfigID: snapshot.OldConfigID, NewConfigID: snapshot.NewConfigID, OldDomain: snapshot.OldDomain, NewDomain: snapshot.NewDomain,
 		TransitionDigest: snapshot.TransitionDigest, CommittedHeight: snapshot.CommittedHeight, CommittedBlockHash: snapshot.CommittedBlockHash, StateRoot: snapshot.StateRoot,

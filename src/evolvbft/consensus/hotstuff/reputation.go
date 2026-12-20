@@ -92,7 +92,7 @@ func DefaultReputationConfig() ReputationConfig {
 		StragglerThreshold:     0.5,
 		MinSamples:             3,
 		MaxConsecutiveTimeouts: 5,
-		DecayInterval:          0,  // No decay for now
+		DecayInterval:          0,  // Disable periodic decay.
 		LatencyWindowSize:      64, // Sliding window W for trust features
 	}
 }

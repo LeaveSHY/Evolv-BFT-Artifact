@@ -217,8 +217,7 @@ func TestNodeProposeFourNodeQuorum(t *testing.T) {
 		}
 	}()
 
-	// Height 1: proposer is node 1%4=1... actually height starts at 1, so proposer = 1%4 = 1
-	// Wait, height starts at 1 (nextHeight=1 in NewLog), so proposer = 1%4 = 1
+	// Height 1 in the initial view selects member 1 of the four-member committee.
 	proposerID := uint64(1) % uint64(numNodes)
 	height, err := nodes[proposerID].Propose(EntryCheckpoint, []byte("checkpoint-1"))
 	if err != nil {

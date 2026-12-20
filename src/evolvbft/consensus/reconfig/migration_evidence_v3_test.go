@@ -10,8 +10,8 @@ import (
 	"evolvbft/evolvbft/types"
 )
 
-// This fixture tests the independent byte verifier. It is not evidence that
-// the protocol generated these statements or that a node executed a prefix.
+// migrationVerifierFixture supplies inputs directly to the byte verifier,
+// independently of statement generation and prefix execution.
 func migrationVerifierFixture(t *testing.T) (MigrationOriginV3, map[uint64]ed25519.PrivateKey) {
 	t.Helper()
 	keys := map[uint64]ed25519.PrivateKey{}

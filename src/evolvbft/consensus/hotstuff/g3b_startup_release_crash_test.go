@@ -46,11 +46,9 @@ func g3bRequiredReleaseArtifacts(cut g3bReleaseCut) []string {
 	return artifacts
 }
 
-// TestG3BStartupDecisionVotingPublicationCrashCuts exercises the release
-// boundaries in independent child processes.  The child is killed after a
-// durable checkpoint, then all journals are reopened by the parent.  This is
-// deliberately a finite process-crash test: it does not claim power-loss or
-// hardware fsync semantics.
+// The parent kills a child after each selected durable checkpoint and
+// reopens its journals. These cases cover process crashes with the host
+// and storage device still running.
 func TestG3BStartupDecisionVotingPublicationCrashCuts(t *testing.T) {
 	cuts := []g3bReleaseCut{
 		{

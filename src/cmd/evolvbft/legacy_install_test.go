@@ -1,9 +1,7 @@
 package main
 
-// This file retains the pre-coordinator installer solely as a regression
-// oracle for historical tests. It is intentionally excluded from production
-// builds: the only production installation authority is
-// CertifiedActivationCoordinator.AuthorizeAndInstall.
+// Tests use this installer as a reference. The node delegates installation
+// to CertifiedActivationCoordinator.AuthorizeAndInstall.
 
 import (
 	"bytes"

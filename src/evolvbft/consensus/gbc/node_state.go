@@ -836,11 +836,9 @@ func (n *Node) persistTimeoutSignatureLocked(tv *types.TimeoutVote) error {
 	return errors.New("gbc: timeout signature has no durable barrier")
 }
 
-// recordPreparedCommitLockLocked atomically persists the prepared certificate
-// and this replica's commit-vote lock before the signature is emitted.  The
-// previous implementation persisted the phase lock first and the prepared
-// evidence in a second write, leaving a crash window in which restart could
-// not report the locked value in a TimeoutVote.
+// recordPreparedCommitLockLocked saves the prepared certificate and commit
+// lock in one state update before releasing the vote. After a restart, the
+// replica can include the locked value in its timeout vote.
 func (n *Node) recordPreparedCommitLockLocked(prepared Entry) error {
 	if n.persistenceErr != nil {
 		return n.persistenceErr

@@ -201,7 +201,7 @@ func (p2p *P2PNetwork) Send(to uint64, msg *types.Message) error {
 		}
 		_, err = conn.client.SubmitVote(ctx, &pb.VoteMsg{VoteData: data})
 	default:
-		// For now only support Propose and Vote via gRPC
+		// This transport logs other message types without sending them.
 		logger.Info("Sending message type %s to node %d (simulated)", msg.Type, to)
 		return nil
 	}

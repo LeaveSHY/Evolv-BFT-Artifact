@@ -166,10 +166,8 @@ func (e CertifiedGBCPrefixEvidence) RetirementEvidenceDigest(identityID uint64) 
 
 // RetirementEvidence carries signed, boundary-bound identity retirement
 // certificates plus the verified deployment context.  An empty value means
-// that no budget reduction is authorized.  RequireFreshGBCPrefix is enabled
-// only by the certified global-retirement path; local pipeline recurrence can
-// remain compatible with historical fixtures until its caller supplies the
-// independent GBC proof.
+// that no budget reduction is authorized. Global retirement requires a fresh
+// independent GBC prefix proof. Local pipeline checks can run without it.
 type RetirementEvidence struct {
 	DeploymentVersion uint64
 	OldConfigID       uint64

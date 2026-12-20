@@ -94,11 +94,8 @@ func acquireReconfigJournalLeaseMode(journalPath string, create bool) (*reconfig
 // releases the advisory lock when its owning process exits, including an
 // unclean crash.
 func acquireClusterActivationJournalLock(journalPath string) (func() error, error) {
-	// Keep this test/support hook on the exact same object-identity lease as
-	// production stores.  The former implementation used a reconfiguration-
-	// local byte range, which did not contend with durable.JournalLease and let
-	// a helper process bypass the lock.  The explicit create mode preserves the
-	// helper's ability to establish the missing-journal bootstrap object.
+	// Use the same object-identity lease as the production store. Bootstrap
+	// mode also permits creating the journal when it does not exist.
 	lease, err := durable.AcquireJournalBootstrapLease(journalPath)
 	if err != nil {
 		return nil, err

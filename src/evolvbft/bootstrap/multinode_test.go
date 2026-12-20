@@ -14,8 +14,6 @@ import (
 // TestMultiNodeManifest_SharedIdentityEnablesCrossSigning verifies that
 // when multiple nodes load the same genesis manifest, they share consistent
 // public keys, making cross-node signature verification possible.
-// This is the core fix for the ephemeral bootstrap problem where each node
-// generated independent dummy keys, causing signature verification failures.
 func TestMultiNodeManifest_SharedIdentityEnablesCrossSigning(t *testing.T) {
 	numNodes := 4
 	manifest := generateDeterministicManifest(t, numNodes, "crosssign-test")

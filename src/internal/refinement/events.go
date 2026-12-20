@@ -198,11 +198,9 @@ func ParseCanonicalEventKindV1(value string) (EventKind, error) {
 	return kind, nil
 }
 
-// DecodeCanonicalSafetyEventV1 decodes one canonical event envelope. It is an
-// internal, schema-level decoder for block/QC, StateSync, activation,
-// application/Executor, GBC, orderer, startup, and voting event kinds. It
-// validates bytes and digests but does not claim a production call-path or a
-// whole-program operational-semantics proof.
+// DecodeCanonicalSafetyEventV1 checks the schema, canonical bytes and
+// digests of one event envelope. Execution order and event origin require
+// separate trace and source checks.
 func DecodeCanonicalSafetyEventV1(raw []byte) (CanonicalSafetyEventV1, error) {
 	canonical, err := canonicalJSON(raw)
 	if err != nil {

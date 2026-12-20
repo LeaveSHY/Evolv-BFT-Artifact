@@ -27,11 +27,9 @@ func installCertifiedClusterActivation(record reconfig.ClusterActivationRecord, 
 	return installCertifiedClusterActivationWithPermitMode(record, contexts, nil, memberMgr, engines, net, topic, hydraMgr, ledgerAuthority, recovering, false)
 }
 
-// installCertifiedClusterActivationCompatibilityForTests is the only caller of
-// the legacy consumer primitives for this adapter.  It is kept in a _test.go
-// file so those primitives remain unreachable from production startup.  The
-// validation/barrier ordering mirrors the certified runtime; the difference is
-// solely that old fixtures have no coordinator-issued permit.
+// installCertifiedClusterActivationCompatibilityForTests exercises validation
+// and installation barriers in fixtures without a coordinator-issued permit.
+// Only the test binary includes this adapter.
 func installCertifiedClusterActivationCompatibilityForTests(record reconfig.ClusterActivationRecord, contexts map[uint64]reconfig.LaneSecurityContext, memberMgr *membership.MembershipManager, engines []*hotstuff.Engine, net *libp2p.P2PNetwork, topic string, hydraMgr *hydra.HydraManager, ledgerAuthority *adaptive.DeploymentFaultLedgerAuthority, recovering bool, executor *hotstuff.Executor) error {
 	if memberMgr == nil || record.Request.TargetValidatorSet == nil || ledgerAuthority == nil {
 		return fmt.Errorf("reconfig: certified cluster installer inputs are incomplete")

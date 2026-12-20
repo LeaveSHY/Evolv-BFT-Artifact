@@ -204,10 +204,9 @@ func (certified CertifiedRotationAuthoritySeedV1) SigningBytes() ([]byte, error)
 	return CertifiedRotationAuthoritySeedV1SigningBytes(certified)
 }
 
-// RuntimeSeed returns the selector/context value together with an in-memory
-// provenance token.  The returned value is suitable for the legacy-shaped
-// runtime wiring that has not yet migrated its field type; the production
-// installer must recover the envelope with CertifiedEnvelope before append.
+// RuntimeSeed returns the selector and context with an in-memory provenance
+// token. The installer recovers the signed envelope with CertifiedEnvelope
+// before appending the seed.
 func (certified CertifiedRotationAuthoritySeedV1) RuntimeSeed() (RotationAuthoritySeedV1, error) {
 	if err := certified.Validate(); err != nil {
 		return RotationAuthoritySeedV1{}, err

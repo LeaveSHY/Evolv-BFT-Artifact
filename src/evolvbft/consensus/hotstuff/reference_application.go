@@ -170,9 +170,8 @@ type referenceMachine struct {
 	digest []byte
 }
 
-// canonicalReferenceBytes is an implementation encoding, not a claim that the
-// old mathematical nat-list fixtures are the original wire format. The source
-// parser/byte correspondence must be instantiated for these exact bytes.
+// canonicalReferenceBytes encodes a domain label and object as JSON.
+// Parsers and hash checks must use this exact byte representation.
 func canonicalReferenceBytes(label string, object any) []byte {
 	b, err := json.Marshal(struct {
 		Domain string

@@ -1,6 +1,8 @@
 # Bounded model checking
 
-These eight TLA+ models reproduce the *Bounded Model Checking* table in the supplementary material. Each model isolates a protocol rule or interface. The state counts apply to the listed bounds and do not establish correctness of the Go implementation or a proof for arbitrary system sizes.
+[🚀 Run](#run-the-checks) · [🔍 Read results](#read-the-results) · [📊 State counts](#correspondence-with-the-supplementary-table) · [🧭 Scope](#model-scope) · [↩ Prototype](../README.md)
+
+Each of the eight TLA+ models isolates a protocol rule or interface from the *Bounded Model Checking* table in the supplementary material. The results cover the configurations listed here. The [Go tests](../README.md#build-and-test) exercise the implementation separately.
 
 ## Run the checks
 
@@ -15,19 +17,23 @@ python3 tla/check.py --jar /path/to/tla2tools.jar
 
 The first command explores **26,170** distinct states. The full run ends with `36/36 cases matched their expected outcomes.` Each case uses one worker, a 256 MiB Java heap limit and a 600-second timeout. Use `--timeout` to change the limit in seconds.
 
-The runner prints the directory containing a full TLC log per case and a new `results.csv`. Use `--output PATH` to select a new directory. [cases.csv](cases.csv) lists the expectations. [results.csv](results.csv) records the reference run, including exit codes, state counts and hashes of the exact inputs. Each row maps to `models/<module>.tla` and `configs/<case>.cfg`.
+The runner prints the directory containing a full TLC log per case and a new `results.csv`. Use `--output PATH` to select a new directory. Each row identifies the inputs `models/<module>.tla` and `configs/<case>.cfg` by name and digest.
 
 ## Read the results
 
-- **Positive** runs keep the protocol rules. TLC must finish with no errors, an empty queue and the expected number of distinct states.
-- **Negative** controls change one rule. The runner requires the specified invariant violation or temporal counterexample. For example, [disabling the report barrier](configs/control_omit_barrier.cfg) must violate `PreparedCoverage`.
-- **Witness** cases ask TLC to falsify the assertion that a target state is unreachable. For example, [phase recovery](configs/phase_recovery_witness.cfg) reaches a decision while the collector withholds its result.
+Start with the `matched` column in [results.csv](results.csv). A value of `True` means the observed outcome matched the expectation in [cases.csv](cases.csv). Some cases deliberately produce a counterexample.
 
-TLC exits with 0 on completion, 12 on the expected invariant violations and 13 on the two expected temporal violations. The runner returns a nonzero exit code on a mismatch or timeout. Initial-state violations can occur before TLC reports state counts, leaving those cells blank.
+| Case | Expected outcome | Example |
+| --- | --- | --- |
+| Positive (13) | Exploration completes with no error, an empty queue and the expected number of distinct states. | [Control protocol](configs/control_positive.cfg) explores 26,170 states. |
+| Negative (19) | Changing a protocol rule leads to the specified invariant violation or temporal counterexample. | [Omitting the report barrier](configs/control_omit_barrier.cfg) violates `PreparedCoverage`. |
+| Witness (4) | A counterexample to an unreachability assertion shows that the target state is reachable. | [Phase recovery](configs/phase_recovery_witness.cfg) reaches a decision despite a withheld result. |
+
+The model checker exits with 0 on completion, 12 for the expected invariant violations and 13 for the two expected temporal violations. The Python runner returns a nonzero status for a mismatch or timeout. State counts can be blank when an invariant fails in the initial state.
 
 ## Correspondence with the supplementary table
 
-States is the largest distinct-state count among the positive runs for each row.
+The **States** column gives the largest number of distinct states explored by a positive check for each model.
 
 | Check | Model | States | Positive | Negative | Witness |
 | --- | --- | ---: | ---: | ---: | ---: |

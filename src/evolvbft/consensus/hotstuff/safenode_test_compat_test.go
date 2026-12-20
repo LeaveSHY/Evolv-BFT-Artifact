@@ -9,18 +9,14 @@ import (
 	"evolvbft/evolvbft/types"
 )
 
-// installSyntheticQCVerifierForTests is retained as a source-compatible no-op
-// for historical fixtures. Synthetic tests now pass an explicit test-only
-// capability to the package-private mutation helpers below; no production
-// verifier or mutable BlockTree flag is installed.
+// installSyntheticQCVerifierForTests is a no-op. Tests pass an explicit
+// capability to private helpers and leave the production verifier unchanged.
 func installSyntheticQCVerifierForTests(bt *BlockTree) {
 	_ = bt
 }
 
-// syntheticVerifiedJustifyForTest constructs the package-private capability
-// used by same-package historical fixtures whose QCs intentionally omit real
-// validator signatures. It is test-only code and cannot be called by a
-// production caller outside this package.
+// syntheticVerifiedJustifyForTest builds a test-only capability for
+// certificates whose fixtures omit validator signatures.
 func syntheticVerifiedJustifyForTest(bt *BlockTree, qc *types.QuorumCertificate) *verifiedJustify {
 	if bt == nil || qc == nil || qc.Phase != types.PhasePrepare || len(qc.BlockHash) != sha256.Size {
 		return nil
@@ -98,11 +94,8 @@ func processTrustedGenesisForTest(bt *BlockTree, block *types.Block) error {
 	return bt.processBlockLocked(block)
 }
 
-// processBlockForTest preserves the old fixture ergonomics while making the
-// production mutation boundary explicit. Trusted view-zero anchors and the
-// initial bootstrap are handled by the dedicated bootstrap path; every other
-// QC-bearing fixture must carry the same package-private capability required
-// by Engine paths.
+// processBlockForTest uses the bootstrap path for trusted view-zero anchors
+// and initial blocks. Other certified blocks require a verified justification.
 func processBlockForTest(bt *BlockTree, block *types.Block) error {
 	if bt == nil {
 		return errors.New("hotstuff: block tree is nil")
@@ -124,10 +117,8 @@ func applyQCForTest(bt *BlockTree, qc *types.QuorumCertificate) error {
 	return bt.applyVerifiedQC(qc, syntheticVerifiedJustifyForTest(bt, qc))
 }
 
-// applyCertifiedWithVRFKeysForTest keeps legacy same-package fixtures out of
-// the exported production compatibility boundary. It deliberately calls the
-// package-private implementation because these fixtures do not carry a real
-// coordinator-issued permit.
+// applyCertifiedWithVRFKeysForTest calls the private installation helper
+// for test fixtures that lack a coordinator-issued permit.
 func applyCertifiedWithVRFKeysForTest(b *ValidatorSetInstallationBarrier, newValSet *types.ValidatorSet, refreshedVRFPubKeys map[uint64]kyber.Point, contexts map[uint64]SuccessorSecurityContext) error {
 	if b == nil {
 		return errors.New("hotstuff: validator-set installation barrier is nil")

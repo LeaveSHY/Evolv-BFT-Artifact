@@ -721,9 +721,9 @@ func (a *FileDurableApplication) snapshotLocked() ApplicationRecoverySnapshot {
 	return cloneApplicationRecoverySnapshot(snapshot)
 }
 
-// DeterministicApplicationPostStateRoot is the artifact bridge's explicit
-// state-root function.  It is not a cryptographic claim about an external
-// application; external deployments must use their own state-root adapter.
+// DeterministicApplicationPostStateRoot derives the prototype state root
+// from the previous root, block hash and rank. External applications must
+// supply an adapter for their own state transition.
 func DeterministicApplicationPostStateRoot(preStateRoot, blockHash []byte, rank uint64) []byte {
 	h := sha256.New()
 	_, _ = h.Write([]byte("evolvbft.application.post.v1"))

@@ -72,9 +72,8 @@ func stateFaultBudget(state InstanceState) int {
 	return state.FaultsEstimate
 }
 
-// MinValidatorsForSafety returns the minimum validators that must remain
-// in an instance to maintain BFT safety with δ_s margin.
-// For n validators, f = (n-1)/3, and we need n_after >= 3*f_after + 1 + δ_s.
+// MinValidatorsForSafety caps the one-fault floor (4 + deltaS) at the
+// current validator count. CheckQuorumInvariant uses the supplied fault budget.
 func MinValidatorsForSafety(currentValidators int, deltaS int) int {
 	if currentValidators <= 4+deltaS {
 		return currentValidators // cannot reduce below minimum safe size
@@ -126,7 +125,7 @@ func (sf SafetyFilter) CheckQuorumInvariant(state InstanceState) bool {
 // CheckCoupledConstraint verifies the cross-instance coupled constraint.
 // The total validator pool must remain above the global budget minimum,
 // and each instance with pending evictions must maintain n >= 3f+1+δ_s.
-// In production, uses the installed certified budget for monotonicity.
+// Certified mode requires an installed budget for each membership change.
 func (sf SafetyFilter) CheckCoupledConstraint(instances []InstanceState) bool {
 	totalAfter := 0
 	for _, inst := range instances {
@@ -149,9 +148,9 @@ func (sf SafetyFilter) CheckCoupledConstraint(instances []InstanceState) bool {
 	return totalAfter >= sf.GlobalBudgetMin
 }
 
-// MaskUnsafeAction applies the pre-argmax safety mask to an Action.
-// It blocks evictions that would violate the BFT quorum invariant and
-// records which instances were masked.
+// MaskUnsafeAction checks a proposed action against the per-instance
+// and combined membership constraints. Masking clears global join and
+// leave requests and suppresses reconfiguration on the affected instances.
 //
 // Returns the masked action, a list of masked instance IDs, and a boolean
 // indicating whether any masking occurred.
@@ -315,8 +314,8 @@ func DefaultSafetyMarginConfig() SafetyMarginConfig {
 	}
 }
 
-// PerInstanceMargin computes the safety margin for a single instance.
-// Returns a value in [0, 1] where 0 = at threshold, 1 = far from threshold.
+// PerInstanceMargin returns the fraction of validators above 3f+1 using
+// f = floor((n-1)/3) for positive n. Nonpositive counts return zero.
 func PerInstanceMargin(validatorCount int) float64 {
 	if validatorCount <= 0 {
 		return 0

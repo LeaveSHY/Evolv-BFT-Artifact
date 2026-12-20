@@ -29,7 +29,7 @@ func TestBFTQuorumThreshold(t *testing.T) {
 
 func TestCheckQuorumInvariant_SafeEviction(t *testing.T) {
 	sf := DefaultSafetyFilter()
-	// 7 validators, evict 1 → 6 remaining, f=1, need 4 → safe
+	// Six validators remain, above the default minimum of five for one fault.
 	state := InstanceState{ValidatorCount: 7, PendingEvicts: 1}
 	if !sf.CheckQuorumInvariant(state) {
 		t.Fatal("evicting 1 from 7 should be safe")
@@ -200,10 +200,9 @@ func TestMaskUnsafeAction_BlocksLeaveWhenUnsafe(t *testing.T) {
 	}
 
 	masked, _, anyMasked := sf.MaskUnsafeAction(obs, action)
-	// n_after = 3 (evict 1), f_after = 0, threshold = 1. Actually safe!
-	// But global budget check: 3 < 4 → coupled constraint fails → masked
+	// Three remaining validators fall below the one-fault minimum of four.
 	if !anyMasked {
-		t.Fatal("expected masking when global budget would be violated")
+		t.Fatal("expected the one-fault minimum to block the leave request")
 	}
 	if masked.SubmitLeave {
 		t.Fatal("SubmitLeave should be blocked")
@@ -267,28 +266,14 @@ func TestPerInstanceMargin(t *testing.T) {
 		expected   float64
 	}{
 		{0, 0.0},
-		{4, 0.0},       // 4 validators: f=1, threshold=4, surplus=0
-		{5, 0.2},       // 5 validators: f=1, threshold=4, surplus=1, margin=1/5=0.2
-		{7, 3.0 / 7.0}, // 7 validators: f=2, threshold=7, surplus=0... wait
-		// f=(7-1)/3=2, threshold=3*2+1=7. surplus=0, margin=0.
-		{7, 0.0},
-		{8, 1.0 / 8.0},   // f=2, threshold=7, surplus=1, margin=1/8
-		{10, 3.0 / 10.0}, // f=3, threshold=10, surplus=0, margin=0
-		{10, 0.0},        // f=(10-1)/3=3, threshold=3*3+1=10, surplus=0
-		{13, 3.0 / 13.0}, // f=4, threshold=13, surplus=0
-	}
-	// Fix expected values
-	cases = []struct {
-		validators int
-		expected   float64
-	}{
-		{0, 0.0},
 		{1, 0.0},       // f=0, threshold=1, surplus=0
 		{4, 0.0},       // f=1, threshold=4, surplus=0
 		{5, 0.2},       // f=1, threshold=4, surplus=1, margin=1/5
 		{6, 2.0 / 6.0}, // f=1, threshold=4, surplus=2
 		{7, 0.0},       // f=2, threshold=7, surplus=0
 		{8, 1.0 / 8.0}, // f=2, threshold=7, surplus=1
+		{10, 0.0},      // f=3, threshold=10
+		{13, 0.0},      // f=4, threshold=13
 	}
 	for _, tc := range cases {
 		got := PerInstanceMargin(tc.validators)

@@ -10,10 +10,9 @@ import (
 	"evolvbft/evolvbft/types"
 )
 
-// TestW4ApplicationRestartReplaysFirstFrameDirectoryProvenance exercises the
-// recovery cut after the frame itself is file-synced but an ancestor directory
-// sync fails. A fresh application handle stands in for a new process; the test
-// does not claim power-loss or hardware-level fsync evidence.
+// The test reopens the application after a successful frame sync and a
+// failed ancestor directory sync. It models a restart with a fresh handle
+// in the same process, without simulating power loss.
 func TestW4ApplicationRestartReplaysFirstFrameDirectoryProvenance(t *testing.T) {
 	root := t.TempDir()
 	path := filepath.Join(root, "level-one", "level-two", "application.jsonl")

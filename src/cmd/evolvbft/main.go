@@ -593,9 +593,8 @@ func main() {
 			laneRegistries[i] = registry
 			laneSigners[i] = signer
 		} else {
-			// The local compatibility runtime still exercises timeout voting and
-			// view changes.  Give it a process-local safety store so the smoke
-			// path remains runnable without claiming durable certified evidence.
+			// The compatibility runtime uses process-local safety state for timeout
+			// votes and view changes. This state is lost on restart.
 			engineOpts.AllowLegacyExperimentKeys = true
 			engineOpts.ConsensusSafetyStore = hotstuff.NewMemoryConsensusSafetyStore()
 		}

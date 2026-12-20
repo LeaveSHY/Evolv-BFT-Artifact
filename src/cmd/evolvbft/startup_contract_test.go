@@ -121,10 +121,8 @@ func positiveStartupReadyGuardContainsDelivery(ifStmt *ast.IfStmt) bool {
 	return found
 }
 
-// This source guard makes the startup fence an ordering contract: the
-// orderer must not even start its delivery/apply loop until startupReady has
-// been decided.  It is intentionally red against the current production
-// ordering and can be removed once the production path is repaired.
+// The delivery goroutine must start inside the startupReady guard so the
+// executor cannot consume ordered blocks before startup reconciliation.
 func TestCertifiedStartupReadinessPrecedesOrderedDeliveryLoop(t *testing.T) {
 	mainFn, _ := productionMainAST(t)
 	if !startupReadyAssignmentExists(mainFn) {

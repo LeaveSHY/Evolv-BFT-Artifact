@@ -70,10 +70,7 @@ func TestPacemakerInfiniteLivenessAcrossMaxUint64(t *testing.T) {
 		t.Fatalf("expected view math.MaxUint64, got %d", v)
 	}
 
-	// Advance across math.MaxUint64 threshold:
-	// Prior implementation halted with:
-	// if qcView == math.MaxUint64 || pm.currentView == math.MaxUint64 { return false }
-	// The new implementation must advance without halting or clamping!
+	// The full view identifier advances past the largest uint64 value.
 	ok = pm.AdvanceView(maxU)
 	if !ok {
 		t.Fatal("AdvanceView at math.MaxUint64 must NOT halt or clamp; infinite liveness required")

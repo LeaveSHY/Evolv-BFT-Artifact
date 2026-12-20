@@ -143,18 +143,19 @@ func TestHandleTimeoutVote_RejectsEpochMismatch(t *testing.T) {
 	wrongEpoch := &types.TimeoutVote{View: 1, Epoch: 2, VoterID: 2, Signature: []byte("s2")}
 	vcm.HandleTimeoutVote(wrongEpoch)
 
-	// Third vote with correct epoch
+	// Only voters 1 and 3 belong to epoch 1 so far.
 	vcm.HandleTimeoutVote(&types.TimeoutVote{View: 1, Epoch: 1, VoterID: 3, Signature: []byte("s3")})
+	if vcm.GetHighestTC() != nil {
+		t.Fatal("a vote from epoch 2 contributed to the epoch 1 quorum")
+	}
 
-	// Should not have quorum because voter 2 was rejected
-	// Actually voter 2 was accepted (epoch mismatch check returns nil),
-	// so we need voter 3 + one more
-	// Let me re-check the code... epoch mismatch returns nil early.
-	// So we need: voter 1 (epoch 1), voter 3 (epoch 1) = 2 valid. Need one more.
 	vcm.HandleTimeoutVote(&types.TimeoutVote{View: 1, Epoch: 1, VoterID: 4, Signature: []byte("s4")})
 	tc := vcm.GetHighestTC()
-	if tc == nil {
-		t.Fatal("should form TC with 3 matching-epoch voters")
+	if tc == nil || tc.Epoch != 1 || tc.NumVoters != 3 {
+		t.Fatal("expected three matching votes for epoch 1")
+	}
+	if _, included := tc.TimeoutVotes[2]; included {
+		t.Fatal("timeout certificate contains the vote from epoch 2")
 	}
 }
 

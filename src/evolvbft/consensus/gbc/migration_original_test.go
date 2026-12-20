@@ -280,9 +280,8 @@ func TestMigrationV3OriginalSyncKeepsEvidenceOrigin(t *testing.T) {
 	}
 }
 
-// The reports here are independently signed verifier inputs. Only the
-// control prepare/commit and synchronization paths are under integration
-// test; this does not claim that a data engine generated a migration census.
+// originalEmptyCarry supplies independently signed reports as test inputs.
+// The test exercises control preparation, commitment and synchronization.
 func originalEmptyCarry(t *testing.T, origin reconfig.MigrationOriginV3) reconfig.MigrationControlBodyV3 {
 	t.Helper()
 	body := reconfig.MigrationControlBodyV3{Version: 3, Phase: "carry-intent", Attempt: bytes.Repeat([]byte{7}, 32),

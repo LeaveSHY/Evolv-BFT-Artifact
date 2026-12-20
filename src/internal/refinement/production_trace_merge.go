@@ -49,18 +49,11 @@ var (
 	ErrCanonicalSafetyTraceTopologyV2 = ErrCanonicalSafetyTraceTopology
 )
 
-// MergeCanonicalSafetyTraceDescriptorsV1 is the strict descriptor-level
-// counterpart to MergeCanonicalSafetyTracesV1.  The older function accepts
-// bare event slices and therefore cannot know the identity of an empty trace;
-// this API keeps the source descriptor alongside the slice and closes that
-// ambiguity before performing a deterministic merge.
-//
-// If any event carries a dependency_key envelope, every event in the input
-// must carry one.  The envelope is deliberately optional for legacy source
-// adapters whose production payload has not yet acquired a shared topology
-// schema.  In that legacy case the function still validates source-local
-// sequence/digest chains and uses the stable source-local fallback order, but
-// it does not claim a rank/stage/lane topological guarantee.
+// MergeCanonicalSafetyTraceDescriptorsV1 preserves source identity even
+// for empty traces. If any event has a dependency_key, all events need one.
+// Without these keys, the merge checks per-source sequences and digest chains
+// and uses stable source order. Only keyed traces enforce dependencies across
+// ranks, stages and lanes.
 func MergeCanonicalSafetyTraceDescriptorsV1(descriptors ...CanonicalSafetyTraceDescriptorV1) ([]CanonicalSafetyEventV1, error) {
 	if len(descriptors) == 0 {
 		return nil, nil

@@ -186,9 +186,7 @@ func DefaultEngineOptions() EngineOptions {
 		PacemakerTimeoutMs: 500,  // 500ms timeout for faster view rotation at 1000-node scale
 		ConsensusBuffer:    4096, // Larger buffer for 1000-node scale
 		Mempool:            mempool.DefaultOptions(),
-		// Certified HotStuff always uses the complete validator quorum. The old
-		// sampled-VRF path did not carry eligibility proofs inside a QC, so a
-		// remote verifier could not validate the reduced threshold.
+		// Disable committee sampling. Certificates use the validator-set quorum.
 		CommitteeSize:     0,
 		DeploymentVersion: 1,
 		// Legacy embedded-key signing is opt-in through the explicit experiment
@@ -3743,9 +3741,8 @@ func (e *Engine) GetCommitteeSize() int {
 	return e.committeeSize
 }
 
-// SetCommitteeSize retains the configuration API but rejects sampled voting.
-// A future sampler must carry eligibility proofs in the QC and receive a
-// separate proof before this guard can be relaxed.
+// SetCommitteeSize accepts only zero. Sampling cannot lower the configured
+// validator-set quorum.
 func (e *Engine) SetCommitteeSize(size int) error {
 	if size != 0 {
 		return fmt.Errorf("hotstuff: sampled VRF voting is not certified; committee size must remain zero")

@@ -259,11 +259,3 @@ func (v *VCM) ResetForInstalledDomain() {
 		v.timer = nil
 	}
 }
-
-// Legacy API note:
-// The repository previously exposed OnNewView/UpdateHighestExecuted/
-// ResetViewChangeTimer for a pre-HotStuff compatibility path in node.go.
-// Those hooks have been retired from active use. The authoritative runtime now
-// advances views via TC formation and the HotStuff pacemaker. Do not reintroduce
-// silent compatibility shims here; stale call sites should be migrated to the
-// TC-driven path instead.

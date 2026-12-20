@@ -12,9 +12,8 @@ import (
 	"evolvbft/evolvbft/types"
 )
 
-// This independent transcript includes each uint64 word and a fixed-size
-// payload hash. It cross-checks the literal native computation, not a claim
-// that SHA-256 is mathematically injective.
+// Reconstruct the input bytes independently, including each uint64 field
+// and the fixed-size payload digest, to check the native encoding.
 func fieldBindingPrepareInput(entry Entry) []byte {
 	input := []byte("evolvbft-gbc-prepare-v3")
 	var word [8]byte

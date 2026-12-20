@@ -56,8 +56,7 @@ func main() {
 	totalCommitteeSize := 0
 	
 	for r := 0; r < rounds; r++ {
-		// Mock consensus: generate a random signature as "aggregated sig"
-		// In real system, this comes from the committee
+		// Use random bytes in place of a committee signature for this election simulation.
 		mockSig := make([]byte, 32)
 		rand.Read(mockSig)
 		
@@ -88,7 +87,6 @@ func main() {
 		wg.Wait()
 		
 		totalCommitteeSize += roundCommittee
-		// fmt.Printf("Round %d: Committee Size %d\n", r, roundCommittee)
 	}
 	
 	duration := time.Since(start)

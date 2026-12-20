@@ -204,17 +204,14 @@ func TestE2E_SafetyFilterIntegration(t *testing.T) {
 	t.Logf("Safety filter: anyMasked=%v, maskedIDs=%v, submitLeave=%v",
 		anyMasked, maskedIDs, masked.SubmitLeave)
 
-	// With 4 validators and 1 pending evict, nAfter=3, threshold=3*0+1=1...
-	// Actually 3 >= 1 passes. The filter is more lenient than expected for small n.
-	// But GlobalBudgetMin=4, so coupled constraint should fail: 3 < 4
-	if !anyMasked {
-		// If not masked at instance level, check if coupled constraint caught it
-		if masked.SubmitLeave {
-			t.Log("Note: safety filter did not mask this action (within BFT bounds)")
-		}
+	// Leaving would reduce the instance to three validators. The default
+	// filter requires five for a change with one fault and one spare.
+	if !anyMasked || masked.SubmitLeave || len(maskedIDs) != 1 || maskedIDs[0] != 0 {
+		t.Fatalf("unsafe leave was not blocked on instance 0: masked=%v ids=%v leave=%v",
+			anyMasked, maskedIDs, masked.SubmitLeave)
 	}
 
-	// Verify the safety filter at least runs without panic on multi-instance input
+	// A tuning request without membership changes must pass on both instances.
 	obs2 := adaptive.Observation{
 		ValidatorCount: 8,
 		Agents: []adaptive.AgentObservation{
@@ -228,8 +225,11 @@ func TestE2E_SafetyFilterIntegration(t *testing.T) {
 			{InstanceID: 1, CommitteeSize: 4},
 		},
 	}
-	_, _, _ = sf.MaskUnsafeAction(obs2, action2)
-	t.Log("Multi-instance safety filter ran successfully")
+	unchanged, ids, blocked := sf.MaskUnsafeAction(obs2, action2)
+	if blocked || len(ids) != 0 || len(unchanged.AgentActions) != 2 {
+		t.Fatalf("unchanged membership was masked: blocked=%v ids=%v actions=%v",
+			blocked, ids, unchanged.AgentActions)
+	}
 }
 
 // --- Mock implementations ---

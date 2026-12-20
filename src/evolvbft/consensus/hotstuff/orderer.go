@@ -1050,10 +1050,9 @@ func (o *GlobalOrderer) RetryTransient(delivery OrderedDelivery, cause error) er
 	return nil
 }
 
-// FenceRecovery durably records a recovery-required barrier. It deliberately
-// does not claim a physical transaction across the orderer, executor, and
-// activation journals; the external recovery coordinator must reconcile those
-// prefixes before a new orderer instance can be admitted.
+// FenceRecovery persists a recovery barrier. The orderer, executor and
+// activation journals commit independently. The recovery coordinator must
+// reconcile their prefixes before admitting a new orderer.
 func (o *GlobalOrderer) FenceRecovery(delivery OrderedDelivery, cause error) error {
 	o.mu.Lock()
 	defer o.mu.Unlock()

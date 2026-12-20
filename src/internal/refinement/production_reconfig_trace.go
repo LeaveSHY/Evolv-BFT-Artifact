@@ -2022,11 +2022,8 @@ func replayProductionGBCNodeStateTraceV1(
 		return trace.Events(), nil
 	}
 
-	// A checkpoint is a compressed replacement for the prefix ending at its
-	// sequence, not evidence that the missing events happened.  When the main
-	// WAL is compacted it must therefore resume at exactly checkpoint+1.  The
-	// old implementation special-cased sequence one/sequence two; that made a
-	// real checkpoint at any later sequence look like an unrecoverable gap.
+	// A checkpoint covers the prefix through its sequence number. A compacted
+	// log must resume at the immediately following sequence, without a gap.
 	if frames[0].frame.Sequence != 1 {
 		if !checkpointHasAfter || frames[0].frame.Sequence != checkpointAfter {
 			return nil, fmt.Errorf("refinement: GBC node-state checkpoint %d has no recoverable prefix before WAL sequence %d", checkpointSequence, frames[0].frame.Sequence)

@@ -12,9 +12,8 @@ import (
 	"evolvbft/evolvbft/types"
 )
 
-// TestG3CBoundedMatrixIncludesFourDomains is a small guard for the evidence
-// report: each matrix below is finite and deterministic, and the suite does
-// not claim an unbounded fuzz/proof result.
+// TestG3CBoundedMatrixIncludesFourDomains checks the coverage of the
+// deterministic cases for state sync, activation, metadata and log recovery.
 func TestG3CBoundedMatrixIncludesFourDomains(t *testing.T) {
 	want := []string{"state-sync", "activation", "gbc", "wal"}
 	got := g3cBoundedMatrixDomains()

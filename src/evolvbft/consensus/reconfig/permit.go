@@ -41,10 +41,8 @@ func newCertifiedInstallPermit(record ClusterActivationRecord, recovering bool) 
 	}
 }
 
-// NewUnsafeTestInstallPermit is retained as a source-compatible tombstone for
-// old fixtures.  It never returns a capability: a permit is an authority
-// token, so an exported constructor would let callers bypass durable
-// coordinator installation.
+// NewUnsafeTestInstallPermit always returns nil. Only the coordinator can
+// issue a permit after recording the installation durably.
 func NewUnsafeTestInstallPermit(record ClusterActivationRecord, recovering bool) CertifiedInstallPermit {
 	return nil
 }

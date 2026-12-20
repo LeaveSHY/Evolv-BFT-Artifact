@@ -310,7 +310,7 @@ func (c *Controller) Tick() error {
 	governedAction, governanceDecision := c.governance.Sanitize(observation, candidateAction)
 	maskedAction := c.guardrail.Sanitize(observation, governedAction)
 
-	// BFT safety filter (P3): pre-argmax mask enforcing n_v >= 3f_v + 1
+	// Check the proposed membership after governance and guardrails, before submission.
 	c.mu.RLock()
 	sf := c.safetyFilter
 	c.mu.RUnlock()

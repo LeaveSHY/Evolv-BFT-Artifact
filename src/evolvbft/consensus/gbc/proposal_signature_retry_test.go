@@ -42,9 +42,8 @@ func (s *onceFailingPrepareSigner) Sign(purpose types.SigningPurpose, payload []
 	return signature, nil
 }
 
-// The valid input witness starts with the actual proposer and other native
-// handlers, each using its own file-backed reservation. Delivery order is
-// controlled in process; the helper does not claim socket/event-loop coverage.
+// The proposer and vote handlers use separate file-backed reservations.
+// The test controls delivery order in process without network sockets.
 func nativeProposalAndEarlyVotes(t *testing.T, cfg NodeConfig, signers map[uint64]ebcrypto.ConsensusSigner, entry Entry) (Entry, []Message) {
 	t.Helper()
 	makeProducer := func(actor uint64) *Node {

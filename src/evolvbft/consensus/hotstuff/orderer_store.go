@@ -16,9 +16,8 @@ import (
 
 const globalOrdererStoreFormatVersion uint64 = 1
 
-// GlobalOrdererWALRecord is one durable lifecycle transition. Event names are
-// intentionally explicit because the review contract audits submitted,
-// delivered, acked, fence, and cut transitions independently.
+// GlobalOrdererWALRecord records one durable transition. Separate events
+// track submission, delivery, acknowledgement, fencing and cut installation.
 type GlobalOrdererWALRecord struct {
 	Sequence                   uint64              `json:"sequence"`
 	FormatVersion              uint64              `json:"format_version"`

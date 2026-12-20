@@ -69,10 +69,8 @@ type StateSyncCertificate struct {
 	Quorum                int               `json:"quorum"`
 	TargetAcknowledgement DomainSignature   `json:"target_acknowledgement"`
 	Signatures            []DomainSignature `json:"signatures"`
-	// V2 is intentionally optional on the compatibility certificate.  The
-	// legacy fields above remain available to isolated historical fixtures, but
-	// certified production callers must use V2Certificate and therefore cannot
-	// silently upgrade an unbound Boolean or digest into authority.
+	// The compatibility format permits missing V2 fields. Certified callers
+	// use V2Certificate to require a bound statement and receipt.
 	V2          *StateSyncCertificateV2 `json:"v2,omitempty"`
 	StatementV2 *StateSyncStatementV2   `json:"statement_v2,omitempty"`
 	ReceiptV2   *StateSyncReceiptV2     `json:"receipt_v2,omitempty"`

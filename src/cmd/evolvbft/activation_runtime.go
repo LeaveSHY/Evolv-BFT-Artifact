@@ -194,11 +194,8 @@ func (g *runtimeStartupUnfenceGate) releasePermit() hotstuff.StartupReleasePermi
 	return g.permit
 }
 
-// UnfenceError returns the last failed release attempt.  The coordinator's
-// historical callback is void, so the runtime gate retains the error until the
-// startup authority can observe and report it.  A successful permit publication
-// clears the old attempt; a stale pre-permit failure must not poison a later
-// fully reconciled startup.
+// UnfenceError returns the last release error recorded by the runtime gate.
+// Publishing a valid startup permit clears errors from earlier attempts.
 func (g *runtimeStartupUnfenceGate) UnfenceError() error {
 	if g == nil {
 		return nil
@@ -641,11 +638,8 @@ func installCertifiedClusterActivationWithPermitMode(record reconfig.ClusterActi
 	return installCertifiedClusterActivationWithPermitModeAndExecutor(record, contexts, permit, memberMgr, engines, net, topic, hydraMgr, ledgerAuthority, recovering, requirePermit, nil)
 }
 
-// certifiedActivationCompatibilityAdapter is populated only by the
-// test-only compatibility shim.  Production wrappers always pass
-// requirePermit=true and therefore never consult this hook.  Keeping the
-// legacy consumer calls behind a _test.go adapter preserves historical
-// fixtures without putting an unauthorised mutation path in the node binary.
+// certifiedActivationCompatibilityAdapter supplies the installer for tests
+// without a permit. Runtime callers set requirePermit and skip this hook.
 var certifiedActivationCompatibilityAdapter func(
 	record reconfig.ClusterActivationRecord,
 	contexts map[uint64]reconfig.LaneSecurityContext,

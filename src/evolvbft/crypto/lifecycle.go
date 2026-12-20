@@ -214,10 +214,9 @@ type keyRecord struct {
 	stateSyncDigest []byte
 }
 
-// KeyRegistry resolves one unique public key per identity and signing domain
-// and tracks the local cured/recovery voting fence. It does not claim to detect
-// compromise; the cumulative exposure bound is an explicit deployment/model
-// assumption checked separately by certified fault accounting.
+// KeyRegistry binds each identity and signing domain to a unique public
+// key and tracks voting restrictions during recovery. Compromise detection
+// is external. Certified fault accounting checks the exposure budget.
 type KeyRegistry struct {
 	mu          sync.RWMutex
 	authorities map[string]ed25519.PublicKey

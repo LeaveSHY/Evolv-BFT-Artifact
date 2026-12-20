@@ -91,9 +91,9 @@ func referenceMigrationRequest(t *testing.T, block *types.Block, old *types.Vali
 	return reconfig.ActivationRequest{CommittedBlockHash: block.Hash, ActivationRank: uint64(block.Rank), ActivationHeight: block.Height, TransitionVersion: target.Epoch, OldConfigID: old.Epoch, NewConfigID: target.Epoch, Lanes: []uint64{0}, OldMembers: oldMembers, NewMembers: newMembers, TargetValidatorSet: target, EpochTransitions: []*types.EpochTransition{transition}}
 }
 
-// The existing fixture supplies real signed decision/bridge/handoff inputs and
-// an explicit committee-validation stub. This test checks the runtime consumers
-// and persistent recovery; it does not claim a real network GBC decision.
+// referenceMigrationConfig exercises runtime installation and recovery with
+// signed decision, bridge and handoff inputs. A stub validates the committee
+// in place of a networked committee decision.
 func referenceMigrationConfig(t *testing.T, fixture certifiedInstallerFixture, base reconfig.CertifiedActivationCoordinatorConfig, f runtimeReferenceSnapshotFixture, app *hotstuff.FileDurableApplication, request reconfig.ActivationRequest, oldKeys, newKeys map[uint64]ed25519.PrivateKey, source, destination string, observations ...referenceMigrationObservation) reconfig.CertifiedActivationCoordinatorConfig {
 	t.Helper()
 	oldDomain := types.SigningDomain{DeploymentVersion: base.DeploymentVersion, ConfigID: request.OldConfigID, Epoch: request.OldConfigID}
