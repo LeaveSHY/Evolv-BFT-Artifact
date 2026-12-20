@@ -105,8 +105,6 @@ The [results](tla/results.csv) cover **13 positive checks, 19 negative controls 
 | `ktx/s` | Thousand transactions per second. |
 | `mAP@0.5` | Mean average precision at an intersection-over-union threshold of 0.5. |
 
-The reported Amazon EC2 measurement used **1,000 nodes and ten pipelines**. The membership-change measurement used four pipelines and replaced **33 of 100 members**. The V2X-Sim measurement averages three runs of 30 frames, with one of six vehicles sending spoofed reports.
-
 ## Notation and code
 
 With $K$ pipelines, a block at height $h$ on pipeline $j$ has global rank $r = Kh + j$. Here, $K$ is the number of pipelines, $h$ is the zero-based local height and $j$ is the zero-based pipeline index. In the demo, $K = 2$ and $h = 1$, so pipelines 0 and 1 start at ranks 2 and 3.
