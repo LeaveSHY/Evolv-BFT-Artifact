@@ -1,12 +1,22 @@
 # Evolv-BFT: Securing Multi-Agent Collaboration against Mobile Byzantine Adversaries
 
-[🚀 Run](#run-the-prototype) · [🧭 Notation](#notation-and-code) · [🧪 Tests](#build-and-test) · [🔍 Model checking](#bounded-model-checking) · [📊 Performance](#performance-tools) · [📂 Repository](#repository-structure)
+[📄 Results](#results-reported-in-the-paper) · [🚀 Run](#run-the-prototype) · [🧭 Notation](#notation-and-code) · [🧪 Tests](#build-and-test) · [🔍 Model checking](#bounded-model-checking) · [📊 Performance tools](#performance-tools) · [📂 Repository](#repository-structure)
 
-Evolv-BFT is a self-evolving Byzantine fault-tolerant (BFT) protocol for multi-agent collaboration. This repository includes a **four-node Go prototype**, protocol tests and **eight TLA+ models**.
+Evolv-BFT is a self-evolving Byzantine fault-tolerant (BFT) protocol for multi-agent collaboration. This repository provides the Go consensus prototype, [protocol tests](#build-and-test) and [eight bounded TLA+ models](tla/README.md).
 
 - Its **Multi-Pipeline Agreement (MPA)** architecture runs concurrent pipelines under a global order, providing a high-performance foundation and a rich adaptation space for self-evolution.
 - Its **Dynamic Membership Reconfiguration (DMR)** mechanism embeds seamless handover into pipelines to sustain consensus during membership changes.
 - Its **Self-Evolving Adaptation (SEA)** algorithm adjusts runtime settings from authenticated observations, enabling Evolv-BFT to adapt to evolving mobile Byzantine adversaries and dynamic environments.
+
+## Results reported in the paper
+
+> TLA+ formal verification and theoretical analysis prove that Evolv-BFT preserves safety and liveness.
+>
+> On Amazon EC2 with 1,000 nodes, Evolv-BFT achieves 320 ktx/s, exceeding 3.1× and 4.5× the throughput of Ladon (EuroSys 2025) and Bullshark (CCS 2022), while sustaining consensus under 33% membership changes.
+>
+> On V2X-Sim, an autonomous-driving multi-agent collaboration platform, our Evolv-BFT-based Proactive Defense (EPD) framework restores performance (`mAP@0.5`) from 2.3% to the benign ceiling of 82.4%.
+
+The wide-area benchmark reached **318.1 ktx/s** (about **320,000 transactions per second**) with 1,000 validators and ten pipelines. A separate trial tested **33% membership replacement** with 100 validators and four pipelines.
 
 ## Run the prototype
 
@@ -16,7 +26,7 @@ Install **Go 1.25+** and **Python 3.10+**. Run the following command from the re
 python3 deploy/run_local_cluster.py
 ```
 
-The [runner](deploy/run_local_cluster.py) builds the node and starts **four processes with two pipelines** and fixed membership. It uses deterministic test keys and listens only on `127.0.0.1` (ports 8080–8083 and 9000–9003). The first build may download Go modules.
+By default, the [local runner](deploy/run_local_cluster.py) builds the Go executable and starts **four nodes with two pipelines** on one machine. The nodes use fixed membership and deterministic test keys. They listen only on `127.0.0.1` (ports 8080–8083 and 9000–9003). The first build may download Go modules.
 
 **Expected output**
 
