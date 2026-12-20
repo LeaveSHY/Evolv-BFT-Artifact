@@ -2,7 +2,12 @@
 
 [🚀 Quick start](#run-the-prototype) · [🧪 Protocol checks](#build-and-test) · [🔍 TLA+](#bounded-model-checking) · [📄 Paper results](#results-reported-in-the-paper) · [🧭 Notation](#notation-and-code) · [📂 Code](#repository-structure)
 
-As agents join or leave a collaboration, mobile Byzantine adversaries can shift their attacks from one agent to another. **Evolv-BFT** is a self-evolving Byzantine fault-tolerant (BFT) protocol for multi-agent collaboration.
+Byzantine Fault Tolerant (BFT) protocols help establish trust for multi-agent collaboration in many domains such as autonomous driving and embodied AI.
+However, as agents participate dynamically, mobile Byzantine adversaries can shift attacks to corrupt different agents, threatening collaboration.
+An agent that shares accurate sensing data in one configuration may inject malicious data in the next.
+
+Unfortunately, existing protocols typically rely on static settings that cannot adapt to evolving mobile Byzantine adversaries and dynamic environments.
+To solve these challenges, we propose **Evolv-BFT**, a self-evolving BFT protocol with high performance.
 
 - Its **[Multi-Pipeline Agreement (MPA)](src/evolvbft/consensus/mpa/)** architecture runs concurrent pipelines under a global order, providing a high-performance foundation and a rich adaptation space for self-evolution.
 - Its **[Dynamic Membership Reconfiguration (DMR)](src/evolvbft/consensus/dmr/)** mechanism embeds seamless handover into pipelines to sustain consensus during membership changes.
