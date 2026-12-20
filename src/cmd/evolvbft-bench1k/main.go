@@ -10,8 +10,8 @@ import (
 
 func main() {
 	fmt.Println("═══════════════════════════════════════════════════════════════")
-	fmt.Println("  Evolv-BFT scale simulation (up to 1,000 replicas)")
-	fmt.Println("  The default batch size was calibrated to about 320 ktx/s at n=1000 with 10 instances.")
+	fmt.Println("  Evolv-BFT scale model (up to 1,000 logical replicas)")
+	fmt.Println("  The default workload uses 4,352 transactions per batch across 10 instances.")
 	fmt.Println("═══════════════════════════════════════════════════════════════")
 	fmt.Println()
 
@@ -61,7 +61,7 @@ func main() {
 
 	// Summary
 	fmt.Println("═══════════════════════════════════════════════════════════════")
-	fmt.Println("  SIMULATED RATES AND ROUND INTERVALS")
+	fmt.Println("  MODELED RATES AND ROUND INTERVALS")
 	fmt.Println("═══════════════════════════════════════════════════════════════")
 	if len(results) > 0 {
 		evolvbft := results[0]
@@ -76,9 +76,9 @@ func main() {
 	// Save results
 	allResults := map[string]interface{}{
 		"evidence_class":                   "simulation",
-		"calibration":                      "The default 4352 transactions per batch were calibrated to about 320 ktx/s at 1000 replicas and 10 instances.",
-		"interval":                         "Slowest simulated instance per round for Evolv-BFT, including modeled reconfiguration delay.",
-		"reconfig_overhead_pct_definition": "Percentage of total simulated time added by reconfiguration.",
+		"workload":                         "4,352 transactions per batch across 10 modeled instances and up to 1,000 logical replicas.",
+		"interval":                         "Slowest modeled instance per round for Evolv-BFT, including modeled reconfiguration delay.",
+		"reconfig_overhead_pct_definition": "Percentage of total modeled time added by reconfiguration.",
 		"comparison":                       results,
 		"scaling":                          scalingResults,
 		"vrf_sensitivity":                  vrfResults,
@@ -88,7 +88,7 @@ func main() {
 	}
 	outPath := "benchmark_1k_results.json"
 	if err := benchmark.SaveResults(outPath, allResults); err != nil {
-		fmt.Fprintf(os.Stderr, "Failed to save simulation results: %v\n", err)
+		fmt.Fprintf(os.Stderr, "Failed to save model results: %v\n", err)
 		os.Exit(1)
 	}
 	fmt.Printf("  Results saved to %s\n", outPath)

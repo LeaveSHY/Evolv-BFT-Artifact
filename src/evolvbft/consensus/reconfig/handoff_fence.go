@@ -216,11 +216,8 @@ func buildHandoffFenceStatement(request ActivationRequest, authorityState []byte
 	return statement, nil
 }
 
-// handoffFenceMatchesActivation checks that the fence names the exact
-// state-sync set carried by an activation certificate.  Production managers
-// pass requireV2=true; the explicit compatibility constructor used by
-// isolated legacy tests may pass false.  Keeping this mode at the manager
-// boundary prevents a legacy fixture from weakening the production path.
+// handoffFenceMatchesActivation binds the fence to the activation's exact
+// state-sync certificate set. Strict managers require V2 statements.
 func handoffFenceMatchesActivation(certificate HandoffFenceCertificate, tx Transition, activation ActivationCertificate, requireV2 bool) bool {
 	if validateHandoffFenceCertificateShape(certificate) != nil || len(activation.StateSyncCertificates) == 0 {
 		return false

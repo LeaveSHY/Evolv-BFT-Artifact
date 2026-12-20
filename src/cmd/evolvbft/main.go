@@ -598,8 +598,7 @@ func main() {
 			engineOpts.AllowLegacyExperimentKeys = true
 			engineOpts.ConsensusSafetyStore = hotstuff.NewMemoryConsensusSafetyStore()
 		}
-		// Certified data-plane QCs always use the full validator quorum. The
-		// previous sampled-VRF threshold lacked QC-carried eligibility proofs.
+		// Use the validator-set quorum on every lane. Committee sampling is disabled.
 		engineOpts.CommitteeSize = 0
 		proposalIntervalMs := cfg.TimeoutMs / 2
 		if proposalIntervalMs <= 0 {

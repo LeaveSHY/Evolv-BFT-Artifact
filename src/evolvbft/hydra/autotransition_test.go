@@ -1588,10 +1588,10 @@ func TestGetLSetReturnsDetachedValidators(t *testing.T) {
 	fresh := lset.GetLSet()
 	for id, validator := range fresh {
 		if !validator.IsActive {
-			t.Fatal("expected l-set validator snapshot to be detached from internal state")
+			t.Fatal("expected l-set validator snapshot to be detached from stored state")
 		}
 		if validator.PublicKey[0] != originalPublicKeyBytes[id] {
-			t.Fatalf("expected l-set validator public key snapshot to be detached from internal state: validator %d changed from %d to %d", id, originalPublicKeyBytes[id], validator.PublicKey[0])
+			t.Fatalf("expected l-set validator public key snapshot to be detached from stored state: validator %d changed from %d to %d", id, originalPublicKeyBytes[id], validator.PublicKey[0])
 		}
 	}
 }

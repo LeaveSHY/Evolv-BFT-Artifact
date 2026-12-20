@@ -540,7 +540,7 @@ func TestRankState_NewRankStateZeroInstances(t *testing.T) {
 
 // --- broadcastTimeoutVote coverage (partial, no network) ---
 // broadcastTimeoutVote with nil network panics on PublishTopic — that's expected.
-// We test up to the network call by verifying internal state is set correctly.
+// We test up to the network call by verifying the stored state is set correctly.
 
 func TestBroadcastTimeoutVoteConstructsMessage(t *testing.T) {
 	e := buildFullEngine(t, 0, 1)

@@ -9,10 +9,8 @@ import (
 	"testing"
 )
 
-// These test-only entry points are intentionally introduced before the
-// fault-injection implementation.  The first run must fail for the missing
-// harness behavior, not silently pass through the existing ChannelTransport
-// tests.
+// These cases exercise reorder, loss, silence, replay and restart through
+// the fault-injection harness.
 func TestT4GBCFaultHarnessCoversReorderLossSilenceReplayAndRestart(t *testing.T) {
 	for _, members := range []int{4, 5, 6, 7} {
 		t.Run("members-"+itoaT4(members), func(t *testing.T) {

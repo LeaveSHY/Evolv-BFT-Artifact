@@ -18,13 +18,9 @@ type GlobalOrdererRecoverySnapshot struct {
 	FenceRank       uint64
 }
 
-// RecoverySnapshot refreshes the durable WAL prefix without mutating the
-// journal, then exposes the resulting prefix for the cross-journal startup
-// gate.  Independent orderer handles may be opened before another handle
-// appends a delivery, so constructor-time replay alone is not sufficient.
-// It retains the historical source-compatible signature; callers that need
-// to distinguish a fenced snapshot from a clean one should use
-// RecoverySnapshotWithError.
+// RecoverySnapshot replays the journal under the orderer lock so it includes
+// deliveries appended through other handles. A failed refresh sets RecoveryFence.
+// Use RecoverySnapshotWithError to obtain the underlying error.
 func (o *GlobalOrderer) RecoverySnapshot() GlobalOrdererRecoverySnapshot {
 	snapshot, _ := o.RecoverySnapshotWithError()
 	return snapshot

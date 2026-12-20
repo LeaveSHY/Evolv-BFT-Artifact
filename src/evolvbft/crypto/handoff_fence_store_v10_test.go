@@ -295,9 +295,9 @@ func TestFileHandoffFenceStoreHardLinkAliasesLinearizeSameProcess(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Widen the interval after replay and before append. Distinct sidecar
-	// locks let both aliases pass this point in the pre-v10 implementation;
-	// the journal object lock must serialize them before either append.
+	// Widen the interval after replay and before append. Separate sidecar
+	// locks do not serialize aliases. The journal object lock must serialize
+	// them before either append.
 	for _, store := range []*FileHandoffFenceStore{left, right} {
 		store.openFile = func(name string, flag int, perm os.FileMode) (*os.File, error) {
 			time.Sleep(75 * time.Millisecond)

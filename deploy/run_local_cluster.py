@@ -35,7 +35,7 @@ def arguments():
     parser.add_argument("--timeout", type=int, default=4000, help="view timeout in milliseconds")
     parser.add_argument("--check-secs", type=int, default=30, help="confirmation deadline in seconds")
     parser.add_argument("--keep", action="store_true", help="keep a successful cluster running")
-    parser.add_argument("--certified", action="store_true", help=argparse.SUPPRESS)  # Now the default.
+    parser.add_argument("--certified", action="store_true", help=argparse.SUPPRESS)  # Accepted for compatibility with existing commands.
     args = parser.parse_args()
     if min(args.nodes, args.instances, args.check_secs, args.timeout) <= 0:
         parser.error("nodes, instances and timeouts must be positive")
@@ -272,8 +272,10 @@ def main():
             if confirmed:
                 print(f"PASS: {args.nodes} nodes agreed on {len(confirmed)} ordered blocks")
                 for record in confirmed:
+                    count = record["transactions"]
+                    unit = "transaction" if count == 1 else "transactions"
                     print(f"  rank {record['rank']}, pipeline {record['lane']}, "
-                          f"{record['transactions']} submitted transactions")
+                          f"{count} submitted {unit}")
             else:
                 print(f"{status}: {committed}/{args.nodes} nodes confirmed non-nil blocks")
             print(f"Summary: {summary}", flush=True)

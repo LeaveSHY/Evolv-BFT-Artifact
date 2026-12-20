@@ -56,7 +56,7 @@ func main() {
 	totalCommitteeSize := 0
 	
 	for r := 0; r < rounds; r++ {
-		// Use random bytes in place of a committee signature for this election simulation.
+		// The election simulation feeds random bytes to the beacon in place of a committee signature.
 		mockSig := make([]byte, 32)
 		rand.Read(mockSig)
 		

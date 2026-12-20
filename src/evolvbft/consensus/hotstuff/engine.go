@@ -46,9 +46,8 @@ type Engine struct {
 	deploymentVersion uint64
 	consensusSigner   crypto.ConsensusSigner
 	keyRegistry       *crypto.KeyRegistry
-	// allowLegacyExperimentKeys is true only for compatibility constructors and
-	// old in-process tests. Production runtime wiring must provide a signer and
-	// registry and set this false so consensus code never falls back to a raw key.
+	// allowLegacyExperimentKeys permits embedded keys in experiment mode.
+	// Certified nodes require a domain-specific signer and key registry.
 	allowLegacyExperimentKeys bool
 	instanceID                uint64
 	numInstances              uint64
@@ -66,7 +65,7 @@ type Engine struct {
 	blockTree  *BlockTree
 	pacemaker  *pacemaker.Pacemaker
 	vcm        *viewchange.ViewChangeManager // View change / TC aggregation manager
-	network    *libp2p.P2PNetwork            // Updated to Libp2p
+	network    *libp2p.P2PNetwork            // Peer-to-peer transport
 	storage    *storage.StorageManager
 	executor   *Executor
 	mempool    *mempool.Mempool
@@ -76,7 +75,7 @@ type Engine struct {
 	gbcLog     *gbc.Log            // Global Beacon Chain log (optional)
 	gbcNode    *gbc.Node           // GBC Node for attestation protocol (optional, G4)
 
-	// VRF committee selection keys (Phase 4b)
+	// VRF key material for committee selection
 	vrfPrivKey    kyber.Scalar
 	vrfPubKey     kyber.Point
 	committeeSize int                    // Target committee size for VRF sortition (0 = disabled, all vote)
@@ -172,9 +171,8 @@ type EngineOptions struct {
 	// A lane-local speculative executor cannot establish consumed positions.
 	OriginalMigrationExecutor *Executor
 	// VotingGroup is the process-wide certified startup barrier shared by every
-	// strict engine lane.  Production callers must provide one group before
-	// constructing any lane; a nil value is retained only for same-package
-	// fixtures that let CommitCertifiedStartupRelease perform the binding.
+	// strict engine lane. Strict construction provides the group before the
+	// lane is published. The bootstrap binding path may supply it later.
 	VotingGroup *CertifiedVotingGroup
 	// AllowLegacyExperimentKeys enables the embedded-key compatibility path.
 	// It must be false in production-facing runtime construction.
@@ -189,16 +187,14 @@ func DefaultEngineOptions() EngineOptions {
 		// Disable committee sampling. Certificates use the validator-set quorum.
 		CommitteeSize:     0,
 		DeploymentVersion: 1,
-		// Legacy embedded-key signing is opt-in through the explicit experiment
-		// constructor below. The ordinary/default engine path is strict.
+		// Embedded-key signing requires explicit experiment mode.
 		AllowLegacyExperimentKeys: false,
 	}
 }
 
-// LegacyExperimentEngineOptions is the explicit compatibility configuration
-// for isolated experiments and old unit fixtures. It must never be used by a
-// certified deployment: the resulting engine can sign with its embedded key
-// and has no certified startup voting-group authority.
+// LegacyExperimentEngineOptions enables the explicit compatibility mode.
+// It must not be used for certified deployment because it signs with the
+// embedded key and has no certified startup voting-group authority.
 func LegacyExperimentEngineOptions() EngineOptions {
 	options := DefaultEngineOptions()
 	options.AllowLegacyExperimentKeys = true
@@ -211,9 +207,7 @@ func LegacyExperimentEngineOptions() EngineOptions {
 
 func normalizeEngineOptions(opts EngineOptions) EngineOptions {
 	def := DefaultEngineOptions()
-	// A non-zero committee can only reduce liveness now: every safety-critical
-	// QC is checked against the full validator voting-power quorum. Normalize it
-	// away so constructors cannot accidentally enable the unproved sampler.
+	// Disable sampling because certificates require the validator-set quorum.
 	if opts.CommitteeSize != 0 {
 		opts.CommitteeSize = 0
 	}
@@ -258,9 +252,8 @@ func NewEngineWithInstance(
 }
 
 // NewLegacyExperimentEngine creates the explicitly non-certified compatibility
-// engine used by isolated experiments. Production callers must use
-// NewEngineWithInstanceAndOptions with strict signer, registry, safety-store,
-// and shared CertifiedVotingGroup options instead.
+// engine. Certified callers use NewEngineWithInstanceAndOptions with a signer,
+// registry, safety store and shared CertifiedVotingGroup.
 func NewLegacyExperimentEngine(
 	nodeID uint64,
 	keypair *types.Keypair,
@@ -271,8 +264,8 @@ func NewLegacyExperimentEngine(
 	return NewEngineWithInstanceAndOptions(nodeID, keypair, initialValSet, net, store, 0, 1, "evolvbft-consensus", nil, LegacyExperimentEngineOptions())
 }
 
-// NewLegacyExperimentEngineWithInstance is the multi-lane variant of the
-// explicit legacy experiment constructor.
+// NewLegacyExperimentEngineWithInstance is the multi-lane compatibility
+// constructor.
 func NewLegacyExperimentEngineWithInstance(
 	nodeID uint64,
 	keypair *types.Keypair,
@@ -303,10 +296,7 @@ func NewEngineWithInstanceAndOptions(
 	// Initialize Executor
 	exec := NewExecutor(initialValSet)
 	if !options.AllowLegacyExperimentKeys {
-		// Keep the executor's mutation and application boundary aligned with the
-		// engine's production key boundary.  Without this transition the engine
-		// would reject legacy signatures while its embedded executor still
-		// accepted raw validator/domain restoration calls.
+		// Strict engines require durable application state for executor recovery.
 		exec.RequireDurableApplication()
 	}
 
@@ -332,7 +322,7 @@ func NewEngineWithInstanceAndOptions(
 	repConfig.BaseTimeoutMs = options.PacemakerTimeoutMs
 	rep := NewLeaderReputation(repConfig)
 
-	// Generate VRF key pair for committee selection (Phase 4b)
+	// Initialize the local VRF key pair.
 	vrfPriv, vrfPub := crypto.GenerateVRFKey()
 
 	// Create engine
@@ -905,10 +895,9 @@ func validateCertifiedInstallationContexts(contexts map[uint64]SuccessorSecurity
 	return nil
 }
 
-// ApplyCertifiedWithVRFKeys is retained for legacy/test-only engines. A
-// production Engine is never allowed to reach a successor-domain mutation
-// through this compatibility entry point because it carries no durable
-// activation permit. Production callers must use
+// ApplyCertifiedWithVRFKeys serves compatibility engines. A strict engine
+// cannot mutate a successor domain through this entry point because it has no
+// durable activation permit. Strict callers use
 // ApplyCertifiedWithVRFKeysWithPermit.
 func (b *ValidatorSetInstallationBarrier) ApplyCertifiedWithVRFKeys(newValSet *types.ValidatorSet, refreshedVRFPubKeys map[uint64]kyber.Point, contexts map[uint64]SuccessorSecurityContext) error {
 	if err := b.rejectUnpermittedCertifiedMutation(); err != nil {
@@ -917,10 +906,9 @@ func (b *ValidatorSetInstallationBarrier) ApplyCertifiedWithVRFKeys(newValSet *t
 	return b.applyCertifiedWithVRFKeys(newValSet, refreshedVRFPubKeys, contexts)
 }
 
-// rejectUnpermittedCertifiedMutation keeps the compatibility APIs available
-// for explicitly legacy fixtures while making a production barrier fail
-// closed. The permit-bearing wrappers call the private implementations below
-// after validating the exact coordinator-issued record.
+// rejectUnpermittedCertifiedMutation keeps compatibility APIs fail-closed
+// for strict engines. Permit-bearing wrappers call the private implementations
+// after validating the coordinator-issued record.
 func (b *ValidatorSetInstallationBarrier) rejectUnpermittedCertifiedMutation() error {
 	if b == nil || b.released {
 		return fmt.Errorf("hotstuff: validator-set installation barrier is not active")
@@ -1062,9 +1050,8 @@ func (b *ValidatorSetInstallationBarrier) applyCertifiedWithVRFKeys(newValSet *t
 	return nil
 }
 
-// ApplyRecoveredWithVRFKeys is retained for legacy/test-only engines. A
-// production Engine must use ApplyRecoveredWithVRFKeysWithPermit so recovery
-// mode and the exact durable activation record are checked at this boundary.
+// ApplyRecoveredWithVRFKeys serves compatibility engines. Strict engines use
+// ApplyRecoveredWithVRFKeysWithPermit to check the recovery mode and durable record.
 func (b *ValidatorSetInstallationBarrier) ApplyRecoveredWithVRFKeys(newValSet *types.ValidatorSet, refreshedVRFPubKeys map[uint64]kyber.Point, contexts map[uint64]SuccessorSecurityContext) error {
 	if err := b.rejectUnpermittedCertifiedMutation(); err != nil {
 		return err

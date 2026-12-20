@@ -780,9 +780,8 @@ func digestBytesForRuntimeSeedTest(label string) []byte {
 	return digest[:]
 }
 
-// installRawRuntimeAuthoritySeedsForTest is deliberately test-only.  It keeps
-// legacy selector/provider fixtures small while production startup is forced
-// through the certified envelope path in gbc_runtime.go.
+// installRawRuntimeAuthoritySeedsForTest supplies raw seeds to selector and
+// provider tests. Node startup requires certified envelopes.
 func installRawRuntimeAuthoritySeedsForTest(node *gbc.Node, store gbc.NodeStateStore, seeds []gbc.RotationAuthoritySeedV1) error {
 	if node == nil {
 		return errors.New("nil node")

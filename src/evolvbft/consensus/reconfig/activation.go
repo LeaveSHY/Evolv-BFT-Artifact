@@ -639,10 +639,8 @@ func NewActivationManager(installed InstalledConfiguration) *ActivationManager {
 	}
 }
 
-// newProductionActivationManager is the strict constructor used by the
-// coordinator.  NewActivationManager remains the compatibility constructor
-// for isolated legacy/test fixtures; production activation never falls back to
-// the v1 state-sync envelope.
+// newProductionActivationManager requires V2 state-sync certificates for
+// every activation managed by the coordinator.
 func newProductionActivationManager(installed InstalledConfiguration) *ActivationManager {
 	manager := NewActivationManager(installed)
 	manager.requireStateSyncV2 = true

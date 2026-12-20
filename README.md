@@ -8,7 +8,7 @@ Evolv-BFT is a self-evolving Byzantine fault-tolerant (BFT) protocol for multi-a
 - Its **Dynamic Membership Reconfiguration (DMR)** mechanism embeds seamless handover into pipelines to sustain consensus during membership changes.
 - Its **Self-Evolving Adaptation (SEA)** algorithm adjusts runtime settings from authenticated observations, enabling Evolv-BFT to adapt to evolving mobile Byzantine adversaries and dynamic environments.
 
-## Run the prototype
+## 🚀 Run the prototype
 
 Install **Go 1.25+** and **Python 3.10+**. Run this command from the repository root.
 
@@ -37,7 +37,7 @@ Each block must contain a submitted transaction. On each node, the runner matche
 
 The runner stops the nodes on exit and returns a nonzero status on failure. Use `--keep` to inspect a successful cluster, `--check-secs 60` for longer connection and confirmation deadlines, or `--base-port 18080 --http-base 19000` if the default ports are busy.
 
-## Notation and code
+## 🧭 Notation and code
 
 The code calls a pipeline an `instance` or `lane`. The demo starts at height 1 with two pipelines, so the first two ranks are $2 \times 1 + 0 = 2$ and $2 \times 1 + 1 = 3$.
 
@@ -48,8 +48,12 @@ The code calls a pipeline an `instance` or `lane`. The demo starts at height 1 w
 | $n_e$, $f_e$, $q_e = n_e - f_e$ | Validator count, fault bound and quorum in configuration $e$ | The demo configures four equal-weight validators per pipeline and a fault bound of one. [`NewValidatorSet`](src/evolvbft/types/types.go#L1046) requires more than two thirds of the voting power, giving a quorum of three. |
 | $o_t$, $u_t$ | Observation and raw suggestion at step $t$ | [`Controller.Tick`](src/evolvbft/adaptive/controller.go#L289) passes the candidate through governance and guardrails before the optional [membership checks](src/evolvbft/adaptive/safety.go#L157). |
 | $\nu_t$, $z_t$ | Policy version and scores after exploration | The [additive policy](src/evolvbft/adaptive/additive_policy_v1.go) computes feature contributions. `MapPositiveParameterV1` takes a score after exploration. |
+| $S_t$ | Protocol state at epoch $t$ | The implementation represents it across [`InstalledConfiguration`](src/evolvbft/consensus/reconfig/activation.go#L468), the [global orderer](src/evolvbft/consensus/hotstuff/orderer.go#L639) and adaptive records such as [`Observation`](src/evolvbft/adaptive/types.go#L32). |
+| $\widetilde a_t$, $a_t$ | Policy suggestion and governed action | [`Controller.Tick`](src/evolvbft/adaptive/controller.go#L289) applies governance, guardrails and the [safety filter](src/evolvbft/adaptive/safety.go#L157) before an action is applied. |
+| $\kappa_t$, $\mathcal V_t$, $\mathcal L_t$ | Configuration, validator set and authorized leaders | [`InstalledConfiguration`](src/evolvbft/consensus/reconfig/activation.go#L468) and the [activation coordinator](src/evolvbft/consensus/reconfig/coordinator.go) carry configuration evidence and membership transitions. |
+| $H_t$, $R_t$ | Ordered prefix and durable execution feedback | The [global orderer](src/evolvbft/consensus/hotstuff/orderer.go#L639) emits ordered blocks, while [effect receipts](src/evolvbft/adaptive/effects_v1.go#L75) record applied adaptation effects. |
 
-## Build and test
+## 🧪 Build and test
 
 To build the node separately and run the short Go test suite, start at the repository root.
 
@@ -75,14 +79,21 @@ go test ./evolvbft/adaptive -run '^TestAdditiveV1PaperExampleAndExactReplay$' -c
 go test ./evolvbft/adaptive -run '^TestTrustEstimateCannotLowerCertifiedFaultBudget$' -count=1
 ```
 
-### Interpreting performance results
+### 📈 Interpreting performance results
 
 | Tool | Inputs and output |
 | --- | --- |
-| [Scale simulator](src/evolvbft/benchmark/scale_1k_bench.go) | Estimates throughput from simulated round times. The default batch of 4,352 transactions was calibrated to the paper’s reported rate of about 320,000 transactions per second at 1,000 replicas and ten pipelines. |
-| [Control-plane test](src/evolvbft/integration/e2e_1000node_throughput_test.go) | Measures local processing time for 1,000 in-process identities. Throughput projections divide 8,192 assumed transactions by a fixed 26 ms interval or by the median local processing time. |
+| [Scale simulator](src/evolvbft/benchmark/scale_1k_bench.go) | Reports modeled throughput from explicit batch and latency inputs. The default case uses 4,352 transactions, 1,000 replicas and ten pipelines. It does not start a 1,000-replica network. |
+| [Control-plane test](src/evolvbft/integration/e2e_1000node_throughput_test.go) | Measures in-process control-plane timing for 1,000 identities. It reports projections from one documented batch and either a fixed 26 ms model budget or the measured median local epoch time. |
 
-## Bounded model checking
+### Evidence map
+
+- 🚀 **Local run** starts four processes on loopback and checks ordered blocks, execution receipts and application receipts.
+- 🧪 **Go tests** exercise protocol components, recovery paths and safety checks in process.
+- 🔍 **TLA+ checks** explore the eight bounded models and classify each case as positive, negative or witness.
+- 📈 **Performance tools** report model outputs or local control-plane projections. Their output is separate from a distributed 1,000-node network measurement.
+
+## 🔍 Bounded model checking
 
 The [eight TLA+ models](tla/) correspond to the bounded checks in the supplementary material. Install Java and download [TLA+ Tools v1.7.4](https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar). From the repository root, replace the example path with the path to the downloaded file.
 
@@ -92,7 +103,7 @@ python3 tla/check.py --jar /path/to/tla2tools.jar
 
 The final line should read `36/36 cases matched their expected outcomes.` The [reference results](tla/results.csv) include 13 positive checks, 19 negative controls and 4 reachability witnesses. See the [model guide](tla/README.md#read-the-results) for the expected counterexamples and [model bounds](tla/README.md#model-scope).
 
-## Repository structure
+## 📂 Repository structure
 
 | Path | Contents |
 | --- | --- |

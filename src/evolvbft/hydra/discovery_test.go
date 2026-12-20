@@ -607,7 +607,7 @@ func TestPendingRequestsAreDetachedFromCallers(t *testing.T) {
 	stored[0].Signature[0] = 66
 	fresh := tcm.GetPendingJoins()
 	if fresh[0].PublicKey[0] != 1 || fresh[0].Signature[0] != 4 {
-		t.Fatal("expected returned join request snapshot to be detached from internal state")
+		t.Fatal("expected returned join request snapshot to be detached from stored state")
 	}
 }
 

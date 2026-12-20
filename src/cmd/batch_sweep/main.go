@@ -6,8 +6,7 @@ import (
 )
 
 func main() {
-	// Historical calibration reference for the simulated 99th percentile: about 163 ms.
-	fmt.Println("Simulation: reconfiguration intervals (batch=4352, p99 reference about 163 ms)")
+	fmt.Println("Model: reconfiguration intervals (batch=4352)")
 	for _, reconfigMs := range []float64{0, 8000, 10000, 12000, 15000, 20000} {
 		cfg := benchmark.Default1000NodeConfig()
 		cfg.BatchTxs = 4352

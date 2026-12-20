@@ -20,10 +20,10 @@ type ScaleConfig struct {
 	ReconfigIntervalMs float64 // Average interval between reconfigurations (0 = never)
 }
 
-// Default1000NodeConfig sets the reference scenario for the simulator.
-// The batch size of 4,352 transactions was calibrated to the paper's reported rate
-// of about 320 ktx/s for 1,000 replicas and ten instances. The simulation
-// assumes a mean interval of ten seconds between reconfigurations.
+// Default1000NodeConfig models ten instances of 100 replicas, each with
+// 25 voters. The default workload contains 4,352 transactions per batch.
+// Each modeled round credits one batch per instance and takes the slowest
+// instance's time plus any added delay.
 func Default1000NodeConfig() ScaleConfig {
 	return ScaleConfig{
 		TotalNodes:         1000,

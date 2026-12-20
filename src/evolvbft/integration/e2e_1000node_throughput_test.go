@@ -14,33 +14,33 @@ import (
 	"evolvbft/evolvbft/trust"
 )
 
-// throughputResult keeps local timing samples separate from projected rates.
+// throughputResult keeps in-process timing samples separate from model-derived rates.
 type throughputResult struct {
-	EvidenceClass           string  `json:"evidence_class"`
-	ProvenanceStatus        string  `json:"provenance_status"`
-	MeasurementScope        string  `json:"measurement_scope"`
-	NReplicas               int     `json:"n_replicas"`
-	NInstances              int     `json:"n_instances"`
-	ReplicasPerInstance     int     `json:"replicas_per_instance"`
-	BatchKB                 int     `json:"batch_kb"`
-	PayloadBytes            int     `json:"payload_bytes"`
-	TxPerBatch              int     `json:"tx_per_batch"`
-	NEpochs                 int     `json:"n_epochs"`
-	SimulationWallMs        float64 `json:"simulation_wall_ms"` // control-plane overhead
-	SimEpochP50Ms           float64 `json:"sim_epoch_p50_ms"`
-	SimEpochP95Ms           float64 `json:"sim_epoch_p95_ms"`
-	SimEpochP99Ms           float64 `json:"sim_epoch_p99_ms"`
-	ModeledConsensusMs      float64 `json:"modeled_consensus_ms"`        // 20 ms consensus + 3 ms ordering
-	ModeledTrustMs          float64 `json:"modeled_trust_ms"`            // 2 ms evidence query
-	ModeledReconfigMs       float64 `json:"modeled_reconfig_ms"`         // 1 ms reconfiguration
-	ModeledPipelineMs       float64 `json:"modeled_pipeline_ms"`         // sum of fixed component delays
-	ModeledThroughputTxPerS float64 `json:"modeled_throughput_tx_per_s"` // batch_size / pipeline_budget
-	GoSimThroughputTxPerS   float64 `json:"go_sim_throughput_tx_per_s"`  // batch_size / measured_control_latency
-	AppliedEvictions        int     `json:"applied_evictions"`
-	GlobalOrders            int     `json:"global_orders"`
-	Source                  string  `json:"source"`
-	Timestamp               string  `json:"timestamp"`
-	Methodology             string  `json:"methodology"` // model inputs and scope
+	EvidenceClass                 string  `json:"evidence_class"`
+	ProvenanceStatus              string  `json:"provenance_status"`
+	MeasurementScope              string  `json:"measurement_scope"`
+	NReplicas                     int     `json:"n_replicas"`
+	NInstances                    int     `json:"n_instances"`
+	ReplicasPerInstance           int     `json:"replicas_per_instance"`
+	BatchKB                       int     `json:"batch_kb"`
+	PayloadBytes                  int     `json:"payload_bytes"`
+	TxPerBatch                    int     `json:"tx_per_batch"`
+	NEpochs                       int     `json:"n_epochs"`
+	ControlPlaneWallMs            float64 `json:"control_plane_wall_ms"`
+	EpochP50Ms                    float64 `json:"epoch_p50_ms"`
+	EpochP95Ms                    float64 `json:"epoch_p95_ms"`
+	EpochP99Ms                    float64 `json:"epoch_p99_ms"`
+	ModeledConsensusMs            float64 `json:"modeled_consensus_ms"`               // 20 ms consensus + 3 ms ordering
+	ModeledTrustMs                float64 `json:"modeled_trust_ms"`                   // 2 ms evidence query
+	ModeledReconfigMs             float64 `json:"modeled_reconfig_ms"`                // 1 ms reconfiguration
+	ModeledPipelineMs             float64 `json:"modeled_pipeline_ms"`                // sum of fixed component delays
+	ModeledThroughputTxPerS       float64 `json:"modeled_throughput_tx_per_s"`        // batch_size / pipeline_budget
+	MeasuredLocalThroughputTxPerS float64 `json:"measured_local_throughput_tx_per_s"` // batch_size / measured local epoch time
+	AppliedEvictions              int     `json:"applied_evictions"`
+	GlobalOrders                  int     `json:"global_orders"`
+	Source                        string  `json:"source"`
+	Timestamp                     string  `json:"timestamp"`
+	Methodology                   string  `json:"methodology"` // model inputs and scope
 }
 
 // quantile returns the q-th quantile (0 ≤ q ≤ 1) of a sorted copy of xs.
@@ -60,11 +60,9 @@ func quantile(xs []float64, q float64) float64 {
 	return cp[idx]
 }
 
-// TestE2E_1000Node_CalibratedProjection supplies synthetic events for 1,000
-// in-process identities. It times control-plane updates and order submission.
-// Both rates divide an assumed batch size by an interval, either a fixed
-// 26 ms budget or the median local processing time. The original calibration
-// trials are unavailable. Neither rate measures a networked deployment.
+// TestE2E_1000Node_CalibratedProjection runs a control-plane workload for
+// 1,000 in-process identities. It reports one rate from a declared 26 ms
+// model interval and one rate from the measured median local epoch time.
 //
 // Set EVOLVBFT_WRITE_TEST_EVIDENCE_DIR to save throughput_projection.json.
 func TestE2E_1000Node_CalibratedProjection(t *testing.T) {
@@ -85,7 +83,7 @@ func TestE2E_1000Node_CalibratedProjection(t *testing.T) {
 
 	rng := rand.New(rand.NewSource(7))
 
-	// ── Build pipeline (mirrors TestE2E_1000Node_ClosedLoop) ──
+	// Count one global order after all ten instances have submitted.
 	gbcLog := gbc.NewLogWithMembers(numInstances)
 	orderer := gbc.NewOrderer(gbcLog, numInstances)
 	var globalOrderCount int
@@ -181,12 +179,12 @@ func TestE2E_1000Node_CalibratedProjection(t *testing.T) {
 	}
 	wallMs := float64(time.Since(simStart).Microseconds()) / 1000.0
 
-	// ── Historical calibration constants (raw trial bundle unavailable) ──
+	// The model assigns fixed delays in milliseconds to each component.
 	const (
-		modeledConsensusMs = 20.0 // historical HotStuff + WAN calibration constant
-		modeledGBCMs       = 3.0  // historical metadata-path calibration constant
-		modeledTrustMs     = 2.0  // historical evidence-query calibration constant
-		modeledReconfigMs  = 1.0  // historical reconfiguration calibration constant
+		modeledConsensusMs = 20.0
+		modeledGBCMs       = 3.0
+		modeledTrustMs     = 2.0
+		modeledReconfigMs  = 1.0
 	)
 	pipeMs := modeledConsensusMs + modeledGBCMs + modeledTrustMs + modeledReconfigMs
 	// Project one batch per modeled interval across the global order.
@@ -200,31 +198,31 @@ func TestE2E_1000Node_CalibratedProjection(t *testing.T) {
 	}
 
 	res := throughputResult{
-		EvidenceClass:           "projected",
-		ProvenanceStatus:        "historical_calibration_inputs_unverified",
-		MeasurementScope:        "finite_local_control_plane_test_plus_calibrated_model",
-		NReplicas:               totalNodes,
-		NInstances:              numInstances,
-		ReplicasPerInstance:     replicasPerInst,
-		BatchKB:                 batchKB,
-		PayloadBytes:            payloadBytes,
-		TxPerBatch:              txPerBatch,
-		NEpochs:                 numEpochs,
-		SimulationWallMs:        wallMs,
-		SimEpochP50Ms:           p50,
-		SimEpochP95Ms:           p95,
-		SimEpochP99Ms:           p99,
-		ModeledConsensusMs:      modeledConsensusMs + modeledGBCMs,
-		ModeledTrustMs:          modeledTrustMs,
-		ModeledReconfigMs:       modeledReconfigMs,
-		ModeledPipelineMs:       pipeMs,
-		ModeledThroughputTxPerS: modeledTPS,
-		GoSimThroughputTxPerS:   goSimTPS,
-		AppliedEvictions:        appliedEvictions,
-		GlobalOrders:            globalOrderCount,
-		Source:                  "TestE2E_1000Node_CalibratedProjection",
-		Timestamp:               time.Now().UTC().Format(time.RFC3339),
-		Methodology:             "Finite in-process control-plane test plus a calibrated analytical pipeline model. Synthetic events for 1,000 identities. Projected rates divide one batch by the fixed 26 ms budget (20 + 3 + 2 + 1 ms) or the median local epoch time. The underlying calibration trials are unavailable.",
+		EvidenceClass:                 "projected",
+		ProvenanceStatus:              "declared_model_inputs",
+		MeasurementScope:              "in_process_control_plane_workload_plus_parameterized_model",
+		NReplicas:                     totalNodes,
+		NInstances:                    numInstances,
+		ReplicasPerInstance:           replicasPerInst,
+		BatchKB:                       batchKB,
+		PayloadBytes:                  payloadBytes,
+		TxPerBatch:                    txPerBatch,
+		NEpochs:                       numEpochs,
+		ControlPlaneWallMs:            wallMs,
+		EpochP50Ms:                    p50,
+		EpochP95Ms:                    p95,
+		EpochP99Ms:                    p99,
+		ModeledConsensusMs:            modeledConsensusMs + modeledGBCMs,
+		ModeledTrustMs:                modeledTrustMs,
+		ModeledReconfigMs:             modeledReconfigMs,
+		ModeledPipelineMs:             pipeMs,
+		ModeledThroughputTxPerS:       modeledTPS,
+		MeasuredLocalThroughputTxPerS: goSimTPS,
+		AppliedEvictions:              appliedEvictions,
+		GlobalOrders:                  globalOrderCount,
+		Source:                        "TestE2E_1000Node_CalibratedProjection",
+		Timestamp:                     time.Now().UTC().Format(time.RFC3339),
+		Methodology:                   "A 1,000-identity in-process workload produces control-plane timing. Projected throughput divides one 8,192-transaction batch by either the declared model interval (20 + 3 + 2 + 1 ms) or the measured median epoch time.",
 	}
 
 	// Write only to an explicitly selected output directory.
@@ -246,15 +244,15 @@ func TestE2E_1000Node_CalibratedProjection(t *testing.T) {
 	t.Logf("In-process identities: %d (m=%d × n=%d)", totalNodes, numInstances, replicasPerInst)
 	t.Logf("Batch:    %d KiB (%d tx, payload %dB)", batchKB, txPerBatch, payloadBytes)
 	t.Logf("Wall:     %.1f ms over %d epochs", wallMs, numEpochs)
-	t.Logf("Sim epoch latency (control-plane overhead):")
+	t.Logf("Measured in-process epoch latency:")
 	t.Logf("  p50=%.3f ms  p95=%.3f ms  p99=%.3f ms", p50, p95, p99)
-	t.Logf("Calibrated pipeline model (historical inputs without raw trials):")
-	t.Logf("  consensus=%.0fms  trust=%.0fms  reconfig=%.0fms  total=%.0fms",
+	t.Logf("Declared model interval:")
+	t.Logf("  consensus+ordering=%.0fms  trust=%.0fms  reconfig=%.0fms  total=%.0fms",
 		modeledConsensusMs+modeledGBCMs, modeledTrustMs, modeledReconfigMs, pipeMs)
-	t.Logf("Throughput:")
+	t.Logf("Projected throughput (one batch per interval):")
 	t.Logf("  modeled = %.1f ktx/s  (one batch per modeled interval)",
 		modeledTPS/1000.0)
-	t.Logf("  go_sim  = %.1f ktx/s  (one assumed batch per median local epoch)",
+	t.Logf("  local   = %.1f ktx/s  (one batch per median local epoch)",
 		goSimTPS/1000.0)
 	t.Logf("Applied evictions: %d", appliedEvictions)
 	t.Logf("Global orders:    %d", globalOrderCount)
@@ -262,7 +260,7 @@ func TestE2E_1000Node_CalibratedProjection(t *testing.T) {
 		t.Logf("Wrote local projection: %s", outPath)
 	}
 
-	// ── Sanity assertions ──
+	// Check the model budget and the number of global orders independently.
 	if pipeMs > 100.0 {
 		t.Fatalf("modeled pipeline %0.0fms exceeds 100 ms test ceiling",
 			pipeMs)

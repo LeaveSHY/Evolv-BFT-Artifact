@@ -17,12 +17,9 @@ func init() {
 	certifiedActivationCompatibilityAdapter = installCertifiedClusterActivationCompatibilityForTests
 }
 
-// installCertifiedClusterActivation is a test-only compatibility shim for
-// pre-v5 unit fixtures.  The production runtime calls the permit-bearing
-// function from activation_runtime.go; this shim deliberately passes a nil
-// permit so legacy fixtures exercise only the compatibility adapter.  It is
-// never compiled into the node binary and must not be used by production
-// startup or the certified coordinator.
+// installCertifiedClusterActivation is a test-only adapter. The runtime uses
+// the permit-bearing installer in activation_runtime.go. This adapter passes
+// no permit and is excluded from the node binary.
 func installCertifiedClusterActivation(record reconfig.ClusterActivationRecord, contexts map[uint64]reconfig.LaneSecurityContext, memberMgr *membership.MembershipManager, engines []*hotstuff.Engine, net *libp2p.P2PNetwork, topic string, hydraMgr *hydra.HydraManager, ledgerAuthority *adaptive.DeploymentFaultLedgerAuthority, recovering bool) error {
 	return installCertifiedClusterActivationWithPermitMode(record, contexts, nil, memberMgr, engines, net, topic, hydraMgr, ledgerAuthority, recovering, false)
 }
