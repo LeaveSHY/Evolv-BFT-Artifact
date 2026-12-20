@@ -73,7 +73,7 @@ type Engine struct {
 	beacon     *beacon.RandomBeacon
 	reputation *LeaderReputation
 	hydra      *hydra.HydraManager // Hydra dynamic membership manager (optional)
-	gbcLog     *gbc.Log            // Global Beacon Chain log (optional, §III-C)
+	gbcLog     *gbc.Log            // Global Beacon Chain log (optional)
 	gbcNode    *gbc.Node           // GBC Node for attestation protocol (optional, G4)
 
 	// VRF committee selection keys (Phase 4b)
@@ -1770,7 +1770,7 @@ func (e *Engine) runLoop() {
 
 	proposalChan := e.mempool.GetProposalChan()
 
-	// Phase 5: Batch vote processing.
+	// Process a batch of votes.
 	// At 1000 nodes, the leader receives hundreds of votes per view.
 	// We batch-drain up to maxVoteBatch votes before yielding to other
 	// select cases, reducing per-message select overhead.
@@ -2296,7 +2296,7 @@ func (e *Engine) handleProposal(block *types.Block) {
 
 	e.pacemaker.AdvanceViewID(blockViewID)
 
-	// Phase 4b: VRF Committee Selection
+	// Select the VRF committee.
 	// If committeeSize > 0, only VRF-selected committee members vote.
 	// Otherwise, all validators vote (classic HotStuff).
 	var vrfProof []byte
@@ -2346,7 +2346,7 @@ func (e *Engine) handleProposal(block *types.Block) {
 		logger.Error("Failed to encode vote message: %v", err)
 		return
 	}
-	// Phase 2a: Send votes directly to the leader via unicast (not broadcast).
+	// Unicast votes to the leader.
 	// At 1000 nodes, broadcasting votes is O(n²). Unicast is O(n).
 	leaderID := block.LeaderID
 	if err := e.network.SendVoteToLeader(leaderID, voteData); err != nil {
@@ -2471,7 +2471,7 @@ func (e *Engine) handleVote(vote *types.Vote) {
 		return
 	}
 
-	// Phase 4b: Verify VRF committee membership proof
+	// Verify the VRF committee membership proof.
 	if e.committeeSize > 0 {
 		if len(vote.VRFProof) == 0 {
 			e.incRejected("missing_vrf_proof")
@@ -3097,7 +3097,7 @@ func (e *Engine) onBlockCommitted(block *types.Block) {
 	// Phase 5: GC old vote collectors to prevent memory leak at 1000-node scale.
 	e.gcVoteCollectors()
 
-	// §III-C / Algorithm II line 9: publish CommitQC to the Global Beacon Chain.
+	// Publish CommitQC to the Global Beacon Chain.
 	// The GBC records cross-instance metadata (QCs, membership, checkpoints, policy).
 	// Publishing after commit ensures the entry reflects a finalized decision.
 	// Prefer gbc.Node.Propose() for G4 attestation protocol; fall back to Log.Publish().
@@ -3126,7 +3126,7 @@ func (e *Engine) onBlockCommitted(block *types.Block) {
 		}
 	}
 
-	// G4 fix: Apply pending reconfigurations now that this height is committed.
+	// Apply pending reconfigurations now that this height is committed.
 	// This is the epoch safety barrier — reconfigs queued during ExecuteBlock()
 	// only take effect after the block is committed by the proved 3-chain rule.
 	e.rankState.OnCommit(block.Height)
@@ -3382,13 +3382,8 @@ func (e *Engine) handleTimeoutVote(tv *types.TimeoutVote) {
 	e.tryPropose()
 }
 
-// handleNewView processes an incoming NewView message containing a TC.
-// This allows nodes that haven't collected enough timeout votes locally
-// to advance to the new view using the TC proof.
-//
-// G3 fix: When a TC is received, we merge TC.HighestQC with our local highQC.
-// This ensures that after a network partition recovery, the new leader's proposal
-// uses the most recent QC as justify, preventing SafeNode failures and liveness loss.
+// newTCBackedNewViewMessage binds the successor view to the timeout
+// certificate and the leader set for the same configuration.
 func (e *Engine) newTCBackedNewViewMessage(tc *types.TimeoutCertificate) *types.Message {
 	if tc == nil {
 		return nil
@@ -3421,6 +3416,7 @@ func (e *Engine) newTCBackedNewViewMessage(tc *types.TimeoutCertificate) *types.
 	}
 }
 
+// handleNewView verifies the timeout certificate and merges eligible high-quorum evidence.
 func (e *Engine) handleNewView(msg *types.Message) {
 	if msg == nil {
 		return
@@ -3450,7 +3446,7 @@ func (e *Engine) handleNewView(msg *types.Message) {
 
 		currentViewID := e.pacemaker.GetCurrentViewID()
 		advancedHighQC := false
-		// G3 fix: Merge TC.HighestQC with local highQC.
+		// Merge TC.HighestQC with local highQC.
 		// After a partition, different nodes may have seen different QCs.
 		// The TC carries the highest QC observed by any of the 2f+1 timeout voters.
 		// We must adopt it if it's higher than our local highQC, otherwise our
@@ -3681,7 +3677,7 @@ func (e *Engine) SetHydraManager(hm *hydra.HydraManager) {
 	e.refreshLeaderSelector()
 }
 
-// SetGBCLog attaches the Global Beacon Chain log (§III-C).
+// SetGBCLog attaches the Global Beacon Chain log.
 // When set, onBlockCommitted publishes CommitQC entries to the GBC.
 func (e *Engine) SetGBCLog(log *gbc.Log) {
 	e.gbcLog = log

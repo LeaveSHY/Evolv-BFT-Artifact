@@ -143,7 +143,7 @@ func TestAdversarialWindowsPathCanonicalizationStress(t *testing.T) {
 	// 5. Ancestor Access-Denied Handling
 	// -------------------------------------------------------------------------
 	// Test isAccessDenied helper
-	deniedErr := &os.PathError{Op: "CreateFile", Path: `C:\Users\Administrator`, Err: syscall.Errno(5)}
+	deniedErr := &os.PathError{Op: "CreateFile", Path: `C:\Users\test-user`, Err: syscall.Errno(5)}
 	if !isAccessDenied(deniedErr) {
 		t.Errorf("isAccessDenied failed to identify errno 5 access denied error")
 	}

@@ -2,29 +2,28 @@ package benchmark
 
 import (
 	"fmt"
-	"math"
 	"math/rand"
 	"time"
 )
 
-// ScaleConfig models a 1000-node deployment with optimizations from §III.
+// ScaleConfig sets the inputs to the parallel-instance latency simulation.
 type ScaleConfig struct {
 	TotalNodes         int     // Total replicas across all instances (target: 1000)
 	NumInstances       int     // Parallel BFT instances (m)
-	CommitteeSize      int     // VRF-selected voters per view (0 = all vote)
+	CommitteeSize      int     // Modeled voters per instance (0 = all vote)
 	BatchTxs           int     // Transactions per batch
 	PayloadBytes       int     // Per-tx payload size
-	PipelineDepth      int     // Overlapping phases in pipeline
+	PipelineDepth      int     // Descriptive setting, steady state assumed
 	CompressionRatio   float64 // Network payload compression ratio (0.3 = 70% smaller)
 	Network            NetworkProfile
-	FaultFraction      float64
+	FaultFraction      float64 // Descriptive setting, no fault events are sampled
 	ReconfigIntervalMs float64 // Average interval between reconfigurations (0 = never)
 }
 
-// Default1000NodeConfig returns the optimized configuration for 1000-node operation.
-// BatchTxs=4352 calibrated to match paper claim of ~320 ktx/s at n=1000, m=10.
-// ReconfigIntervalMs=10000 reflects typical V2X platoon lifetime (~10s between
-// membership changes), keeping reconfig overhead <1%.
+// Default1000NodeConfig sets the reference scenario for the simulator.
+// The batch size of 4,352 transactions was calibrated to the paper's reported rate
+// of about 320 ktx/s for 1,000 replicas and ten instances. The simulation
+// assumes a mean interval of ten seconds between reconfigurations.
 func Default1000NodeConfig() ScaleConfig {
 	return ScaleConfig{
 		TotalNodes:         1000,
@@ -40,21 +39,25 @@ func Default1000NodeConfig() ScaleConfig {
 	}
 }
 
-// ScaleResult holds performance metrics for a scaled deployment.
+// ScaleResult reports simulated intervals and derived rates.
 type ScaleResult struct {
-	Config               ScaleConfig `json:"config"`
-	System               string      `json:"system"`
-	ThroughputKtxs       float64     `json:"throughput_ktxs"`
-	LatencyMeanMs        float64     `json:"latency_mean_ms"`
-	LatencyP50Ms         float64     `json:"latency_p50_ms"`
-	LatencyP95Ms         float64     `json:"latency_p95_ms"`
-	LatencyP99Ms         float64     `json:"latency_p99_ms"`
-	MessageComplexity    string      `json:"message_complexity"`
-	BandwidthMbpsPerNode float64     `json:"bandwidth_mbps_per_node"`
-	ReconfigOverheadPct  float64     `json:"reconfig_overhead_pct"`
+	Config            *ScaleConfig     `json:"config,omitempty"`
+	BaselineConfig    *ConsensusConfig `json:"baseline_config,omitempty"`
+	EvidenceClass     string           `json:"evidence_class"`
+	System            string           `json:"system"`
+	ThroughputKtxs    float64          `json:"throughput_ktxs"`
+	LatencyMeanMs     float64          `json:"latency_mean_ms"`
+	LatencyP50Ms      float64          `json:"latency_p50_ms"`
+	LatencyP95Ms      float64          `json:"latency_p95_ms"`
+	LatencyP99Ms      float64          `json:"latency_p99_ms"`
+	MessageComplexity string           `json:"message_complexity"`
+	// PayloadMbpsPerInstance counts one compressed batch per instance per mean round.
+	PayloadMbpsPerInstance float64 `json:"payload_mbps_per_instance,omitempty"`
+	ReconfigRoundsPct      float64 `json:"reconfig_rounds_pct"`   // fraction of rounds with a reconfiguration, in percent
+	ReconfigOverheadPct    float64 `json:"reconfig_overhead_pct"` // added delay as a percentage of total simulated time
 }
 
-// RunScaleBenchmark simulates the full Evolv-BFT system at 1000-node scale.
+// RunScaleBenchmark samples per-instance delays and takes the slowest instance in each round.
 func RunScaleBenchmark(cfg ScaleConfig, numRounds int) ScaleResult {
 	rng := rand.New(rand.NewSource(time.Now().UnixNano()))
 
@@ -63,18 +66,18 @@ func RunScaleBenchmark(cfg ScaleConfig, numRounds int) ScaleResult {
 	if cfg.CommitteeSize > 0 && cfg.CommitteeSize < replicasPerInstance {
 		effectiveVoters = cfg.CommitteeSize
 	}
-	quorum := effectiveVoters*2/3 + 1
 	batchBytes := cfg.BatchTxs * cfg.PayloadBytes
 
 	var latencies []float64
 	var totalTxs int64
+	var reconfigDelayMs float64
 	reconfigRounds := 0
 
 	for round := 0; round < numRounds; round++ {
 		// Simulate m instances in parallel (latency = max across instances)
 		var maxInstanceLatency float64
 		for inst := 0; inst < cfg.NumInstances; inst++ {
-			latency := simulateOptimizedRound(cfg, rng, replicasPerInstance, effectiveVoters, quorum, batchBytes)
+			latency := simulateOptimizedRound(cfg, rng, effectiveVoters, batchBytes)
 			if latency > maxInstanceLatency {
 				maxInstanceLatency = latency
 			}
@@ -87,7 +90,9 @@ func RunScaleBenchmark(cfg ScaleConfig, numRounds int) ScaleResult {
 			if rng.Float64() < reconfigProb {
 				// Model one extra independent-GBC committee round for reconfiguration.
 				reconfigLatency := cfg.Network.BaseRTTMs + rng.Float64()*cfg.Network.JitterMs
-				maxInstanceLatency += reconfigLatency * 0.5 // pipelined, overlaps partially
+				extraMs := reconfigLatency * 0.5 // assume half the delay overlaps
+				maxInstanceLatency += extraMs
+				reconfigDelayMs += extraMs
 				reconfigRounds++
 			}
 		}
@@ -112,39 +117,34 @@ func RunScaleBenchmark(cfg ScaleConfig, numRounds int) ScaleResult {
 
 	// Message complexity
 	var msgComplexity string
-	if cfg.CommitteeSize > 0 {
-		msgComplexity = fmt.Sprintf("O(%d²) per instance (VRF k=%d of n=%d)",
+	if effectiveVoters < replicasPerInstance {
+		msgComplexity = fmt.Sprintf("O(%d²) per instance (committee k=%d of n=%d)",
 			effectiveVoters, cfg.CommitteeSize, replicasPerInstance)
 	} else {
 		msgComplexity = fmt.Sprintf("O(%d²) per instance (all vote)", replicasPerInstance)
 	}
 
-	// Bandwidth per node: (msgs_per_round * msg_size * compression) / round_time
-	msgsPerRound := float64(effectiveVoters) * float64(quorum) // votes + proposals
-	msgSize := float64(batchBytes) * cfg.CompressionRatio
-	bwPerNodeMbps := (msgsPerRound * msgSize * 8) / (meanLatency * 1000.0) / 1e6
-
-	reconfigPct := float64(reconfigRounds) / float64(numRounds) * 100.0
-
+	// Bits per millisecond divided by 1,000 give decimal megabits per second.
+	// This payload rate excludes votes, fan-out, framing and retransmissions.
+	payloadMbps := float64(batchBytes) * cfg.CompressionRatio * 8 / (meanLatency * 1000)
 	return ScaleResult{
-		Config:               cfg,
-		System:               "evolvbft",
-		ThroughputKtxs:       throughputKtxs,
-		LatencyMeanMs:        meanLatency,
-		LatencyP50Ms:         p50,
-		LatencyP95Ms:         p95,
-		LatencyP99Ms:         p99,
-		MessageComplexity:    msgComplexity,
-		BandwidthMbpsPerNode: bwPerNodeMbps,
-		ReconfigOverheadPct:  reconfigPct,
+		Config:                 &cfg,
+		EvidenceClass:          "simulation",
+		System:                 "evolvbft",
+		ThroughputKtxs:         throughputKtxs,
+		LatencyMeanMs:          meanLatency,
+		LatencyP50Ms:           p50,
+		LatencyP95Ms:           p95,
+		LatencyP99Ms:           p99,
+		MessageComplexity:      msgComplexity,
+		PayloadMbpsPerInstance: payloadMbps,
+		ReconfigRoundsPct:      100 * float64(reconfigRounds) / float64(numRounds),
+		ReconfigOverheadPct:    100 * reconfigDelayMs / totalTimeMs,
 	}
 }
 
-// simulateOptimizedRound models one committed-block interval of Evolv-BFT with VRF committee + compression.
-// In pipelined BFT, one new committed block emerges every pipeline stage (~1 RTT).
-// Pipelining improves throughput (multiple blocks in flight) but the commit interval
-// (time between consecutive commits in steady state) remains ~1 RTT + processing.
-func simulateOptimizedRound(cfg ScaleConfig, rng *rand.Rand, n, effectiveVoters, quorum, batchBytes int) float64 {
+// simulateOptimizedRound estimates one steady-state commit interval.
+func simulateOptimizedRound(cfg ScaleConfig, rng *rand.Rand, effectiveVoters, batchBytes int) float64 {
 	rtt := cfg.Network.BaseRTTMs + rng.Float64()*cfg.Network.JitterMs
 
 	// Vote processing: O(k) where k = effective committee size
@@ -155,25 +155,25 @@ func simulateOptimizedRound(cfg ScaleConfig, rng *rand.Rand, n, effectiveVoters,
 	serializationMs := effectiveBatchSize / (cfg.Network.BandwidthMbps * 1e6 / 8) * 1000
 
 	// Commit interval: 1 RTT + vote processing + serialization
-	// (pipeline fills in first 4 RTT, then 1 commit per RTT in steady state)
+	// The model omits pipeline startup.
 	total := rtt + voteProcessingMs + serializationMs
 
-	// Add one modeled independent-GBC committee coordination step per epoch.
+	// Charge a fixed share of coordination delay to each batch.
 	gbcOverheadMs := cfg.Network.BaseRTTMs * 0.1 // amortized across batches
 
 	return total + gbcOverheadMs
 }
 
-// CompareAtScale runs Evolv-BFT vs baselines at 1000-node scale.
+// CompareAtScale compares latency models at a simulated size of 1,000 replicas.
 func CompareAtScale(numRounds int) []ScaleResult {
 	evolvbftCfg := Default1000NodeConfig()
 
 	var results []ScaleResult
 
-	// Evolv-BFT: 10 instances, VRF committee, compression
+	// Evolv-BFT: 10 instances, fixed committee size, compression
 	result := RunScaleBenchmark(evolvbftCfg, numRounds)
 	results = append(results, result)
-	fmt.Printf("  Evolv-BFT (1000 nodes): %.1f ktx/s, p50=%.1f ms, p99=%.1f ms\n",
+	fmt.Printf("  Evolv-BFT (simulation, n=1000): %.1f ktx/s, p50=%.1f ms, p99=%.1f ms\n",
 		result.ThroughputKtxs, result.LatencyP50Ms, result.LatencyP99Ms)
 
 	// Single BFT (1000 nodes, no sharding): O(n²) messages
@@ -190,13 +190,16 @@ func CompareAtScale(numRounds int) []ScaleResult {
 	singleResult := RunConsensusBenchmark(singleCfg, "single-bft")
 	results = append(results, ScaleResult{
 		System:            "single-bft",
+		EvidenceClass:     "simulation",
+		BaselineConfig:    &singleCfg,
 		ThroughputKtxs:    singleResult.ThroughputKtxs,
 		LatencyMeanMs:     singleResult.LatencyMs,
 		LatencyP50Ms:      singleResult.LatencyP50Ms,
+		LatencyP95Ms:      singleResult.LatencyP95Ms,
 		LatencyP99Ms:      singleResult.LatencyP99Ms,
 		MessageComplexity: fmt.Sprintf("O(%d²) global", 1000),
 	})
-	fmt.Printf("  Single-BFT (1000 nodes): %.1f ktx/s, p50=%.1f ms, p99=%.1f ms\n",
+	fmt.Printf("  Single-BFT (simulation, n=1000): %.1f ktx/s, p50=%.1f ms, p99=%.1f ms\n",
 		singleResult.ThroughputKtxs, singleResult.LatencyP50Ms, singleResult.LatencyP99Ms)
 
 	// Bullshark DAG at 1000 nodes
@@ -213,13 +216,16 @@ func CompareAtScale(numRounds int) []ScaleResult {
 	dagResult := RunConsensusBenchmark(dagCfg, "bullshark")
 	results = append(results, ScaleResult{
 		System:            "bullshark",
+		EvidenceClass:     "simulation",
+		BaselineConfig:    &dagCfg,
 		ThroughputKtxs:    dagResult.ThroughputKtxs,
 		LatencyMeanMs:     dagResult.LatencyMs,
 		LatencyP50Ms:      dagResult.LatencyP50Ms,
+		LatencyP95Ms:      dagResult.LatencyP95Ms,
 		LatencyP99Ms:      dagResult.LatencyP99Ms,
 		MessageComplexity: fmt.Sprintf("O(%d) per round DAG", 1000),
 	})
-	fmt.Printf("  Bullshark (1000 nodes): %.1f ktx/s, p50=%.1f ms, p99=%.1f ms\n",
+	fmt.Printf("  Bullshark (simulation, n=1000): %.1f ktx/s, p50=%.1f ms, p99=%.1f ms\n",
 		dagResult.ThroughputKtxs, dagResult.LatencyP50Ms, dagResult.LatencyP99Ms)
 
 	// Ladon multi-leader at 1000 nodes
@@ -236,17 +242,17 @@ func CompareAtScale(numRounds int) []ScaleResult {
 	ladonResult := RunConsensusBenchmark(ladonCfg, "ladon")
 	results = append(results, ScaleResult{
 		System:            "ladon",
+		EvidenceClass:     "simulation",
+		BaselineConfig:    &ladonCfg,
 		ThroughputKtxs:    ladonResult.ThroughputKtxs,
 		LatencyMeanMs:     ladonResult.LatencyMs,
 		LatencyP50Ms:      ladonResult.LatencyP50Ms,
+		LatencyP95Ms:      ladonResult.LatencyP95Ms,
 		LatencyP99Ms:      ladonResult.LatencyP99Ms,
 		MessageComplexity: fmt.Sprintf("O(%d) multi-leader", 1000),
 	})
-	fmt.Printf("  Ladon (1000 nodes): %.1f ktx/s, p50=%.1f ms, p99=%.1f ms\n",
+	fmt.Printf("  Ladon (simulation, n=1000): %.1f ktx/s, p50=%.1f ms, p99=%.1f ms\n",
 		ladonResult.ThroughputKtxs, ladonResult.LatencyP50Ms, ladonResult.LatencyP99Ms)
 
 	return results
 }
-
-// unused import guard
-var _ = math.Sqrt

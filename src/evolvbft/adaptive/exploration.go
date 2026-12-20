@@ -5,26 +5,9 @@ import (
 	"sync"
 )
 
-// ═══════════════════════════════════════════════════════════════════════════════
-// Exploration Bonus (UCB-style) — adaptive/exploration.go
-//
-// Paper Mapping:
-//   - Definition 1 (P3, §IV): Self-evolving non-triviality condition (i)
-//     "evidence-sensitivity" — the protocol must respond to uncertainty by
-//     actively exploring less-visited parameter configurations.
-//   - Category-II boundary: this production heuristic has no theorem-bearing
-//     regret guarantee.  The paper's proved bound belongs to the separate
-//     full-information exponential-weights reference controller.
-//
-// Mechanism:
-//   Actions are discretized into buckets (CommitteeSize, Timeout, BatchSize).
-//   The exploration bonus β/√N(bucket) is added to the reward fed back to
-//   the Python SFAC policy, encouraging optimistic value estimation for
-//   under-explored regions of the action space.
-//
-// The bonus decays as 1/√N, ensuring convergence: as the policy converges
-// to the optimal action, the bonus vanishes and reward reflects true utility.
-// ═══════════════════════════════════════════════════════════════════════════════
+// The exploration bonus scales inversely with the square root of the visit count
+// within the configured bounds for each action bucket. This heuristic uses
+// observed actions. ExponentialWeightsReference requires losses for every expert.
 
 // ExplorationConfig controls the UCB exploration bonus.
 type ExplorationConfig struct {
@@ -34,7 +17,7 @@ type ExplorationConfig struct {
 
 	// BetaDecay controls how Beta decreases over time.
 	// "none" = constant Beta (default)
-	// "sqrt" = Beta(t) = Beta / √t  (standard UCB convergence)
+	// "sqrt" = Beta(t) = Beta / √t
 	// "log"  = Beta(t) = Beta / ln(t+1) (slower decay)
 	BetaDecay string
 
@@ -161,7 +144,7 @@ func (eb *ExplorationBonus) effectiveBeta() float64 {
 	}
 	switch eb.config.BetaDecay {
 	case "sqrt":
-		// β(t) = β₀ / √t — standard UCB convergence rate
+		// β(t) = β₀ / √t
 		return eb.config.Beta / math.Sqrt(float64(t))
 	case "log":
 		// β(t) = β₀ / ln(t+1) — slower decay, more exploration

@@ -20,12 +20,9 @@ import (
 	"evolvbft/evolvbft/types"
 )
 
-// TestG1ARejectsCommittedBlockHashSubstitution is intentionally written
-// against the pre-G1-A implementation.  Every cryptographic object is
-// regenerated after changing only the committed block hash, so the old
-// context-free staging path accepts the internally consistent candidate.  A
-// durable authority provider must still reject it before touching the registry
-// or publishing the rotation.
+// TestG1ARejectsCommittedBlockHashSubstitution regenerates the signed objects
+// with a substituted block hash. Durable authority must reject that candidate
+// before the registry changes or a rotation is published.
 func TestG1ARejectsCommittedBlockHashSubstitution(t *testing.T) {
 	fixture := newG1ARotationFixture(t)
 	mutated := fixture.mutatedEntry(t, func(statement *types.StateSyncStatementV2) {

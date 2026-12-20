@@ -40,8 +40,8 @@ func (n *Node) verifyOriginalPreparedEntry(entry Entry) error {
 
 // Only callers that already verified the target view's complete timeout
 // certificate and selected its maximum may use this comparison. Version six
-// permits the paper's strictly higher prepared evidence; legacy behavior is
-// retained. Equal-view conflicts, lower evidence and bottom never unlock.
+// accepts strictly higher prepared evidence. Equal-view conflicts, lower
+// evidence and bottom never unlock.
 func (n *Node) originalPreparedCarryAllowed(local, selected *Entry) bool {
 	if local == nil || selected == nil || selected.View < local.View {
 		return false

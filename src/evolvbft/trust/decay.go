@@ -8,12 +8,6 @@ import (
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // Trust Decay (Temporal Forgetting) — trust/decay.go
-//
-// Paper Mapping:
-//   - §III-D Adaptive Trust Management: "adapts to evolving adversaries"
-//   - Threat Model: Byzantine nodes may accumulate trust during dormant phases
-//     then exploit it during attack windows (wolf-in-sheep strategy).
-//
 // Mechanism:
 //   When a node has no fresh observations for duration t, its effective fault
 //   probability drifts toward an "uncertain" baseline (default 0.5) at rate:
@@ -22,11 +16,8 @@ import (
 //
 //   where λ = ln(2) / halfLife controls the decay speed.
 //
-// Properties:
-//   - Dormant nodes gradually lose accumulated trust (conservative)
-//   - Active nodes with fresh data remain at their true estimate
-//   - Prevents wolf-in-sheep attacks where Byzantine nodes go silent before strike
-//   - Decay is monotonic toward uncertainty (never increases trust without evidence)
+// Without fresh observations, both high and low scores move toward the
+// same baseline. Each half-life halves their distance from it.
 // ═══════════════════════════════════════════════════════════════════════════════
 
 // DecayConfig controls the temporal trust decay behavior.

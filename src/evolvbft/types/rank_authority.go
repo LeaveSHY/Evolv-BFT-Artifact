@@ -13,7 +13,8 @@ var (
 )
 
 // ExpectedGlobalRank is the single rank authority shared by all ordered lanes.
-// Coordinates are zero-based: rank = localHeight*numInstances + instanceID.
+// The instance ID is zero-based. The first data height is one, and the
+// rank is localHeight*numInstances + instanceID.
 func ExpectedGlobalRank(localHeight uint64, instanceID uint64, numInstances uint64) (uint64, error) {
 	if numInstances == 0 {
 		return 0, ErrInvalidRankParameters

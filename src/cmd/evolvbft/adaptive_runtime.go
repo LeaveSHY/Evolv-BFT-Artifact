@@ -29,8 +29,8 @@ type evolvbftAdaptiveRuntime struct {
 	net         *libp2p.P2PNetwork
 	hydraMgr    *hydra.HydraManager
 	rejectStats func() map[string]uint64
-	trustEst    *trust.BayesianEstimator // Paper-grade trust estimator (§III-D)
-	trustAgg    *trust.Aggregator        // Cross-instance trust sharing (§III-C)
+	trustEst    *trust.BayesianEstimator // Sliding-window classifier
+	trustAgg    *trust.Aggregator        // Cross-instance trust sharing
 	trustDecay  *trust.TrustDecay        // Temporal forgetting (evolving adversaries)
 	ctrl        *adaptive.Controller     // back-reference for epoch gate advance
 	mu          sync.RWMutex
@@ -118,7 +118,7 @@ func (r *evolvbftAdaptiveRuntime) Observe() adaptive.Observation {
 					agentObs.CertifiedBudgetVersion = budget.Version
 					agentObs.CertifiedBudgetSet = true
 				}
-				// Fill FaultsEstimate for policy telemetry only (§III-D):
+				// Fill FaultsEstimate for policy telemetry only:
 				// Count validators whose Bayesian fault probability >= threshold.
 				// The certified budget above, not this trust estimate, drives the
 				// production SafetyFilter's quorum guard.
@@ -360,7 +360,7 @@ func buildTrustSnapshots(reputation *hotstuff.LeaderReputation) []adaptive.Trust
 			FailureProbability: failureProbability,
 			ClaimBoundary:      adaptive.TrustSnapshotBoundary,
 		}
-		// Populate Eq. 5 features from reputation counters (fallback path).
+		// Populate trust features from reputation counters (fallback path).
 		// Rates are normalized by total events (approximating W).
 		w := float64(total)
 		snap.TimeoutRate = clampProbability(float64(stat.Timeouts) / w)
@@ -569,25 +569,24 @@ func buildAdaptiveController(cfg *bootstrap.EngineConfig, runtime *evolvbftAdapt
 		adaptive.DefaultGuardrails(),
 	)
 	controller.SetRewardModel(adaptive.DefaultRewardModel())
-	// Attach a finite-run reward-gap diagnostic. It does not verify the paper's
-	// analytical exponential-weights bound or a FACMAC asymptotic rate.
+	// Track the diagnostic reward relative to its running maximum.
 	controller.SetRegretTracker(adaptive.NewRegretTracker(adaptive.RegretConfig{
-		RewardUpperBound: 0,   // 0 = adaptive (uses max-observed as hindsight optimum)
+		RewardUpperBound: 0,   // 0 selects the running maximum
 		WindowSize:       100, // sliding window for recent average
 	}))
-	// Def.1 evidence-sensitivity: UCB exploration bonus for action space coverage
+	// Reward visits to less frequently sampled action buckets.
 	explCfg := adaptive.DefaultExplorationConfig()
-	explCfg.BetaDecay = "sqrt" // β(t) = β₀/√t for theoretical convergence guarantee
+	explCfg.BetaDecay = "sqrt" // β(t) = β₀/√t
 	controller.SetExplorationBonus(adaptive.NewExplorationBonus(explCfg))
-	// §IV safety invariant: Lyapunov stability certificate
+	// Monitor the weighted shortfall and reward gap.
 	controller.SetLyapunovMonitor(adaptive.NewLyapunovMonitor(adaptive.DefaultLyapunovConfig()))
 	// Actor-Critic variance reduction: EMA baseline for advantage estimation
 	controller.SetValueBaseline(adaptive.NewValueBaseline(adaptive.DefaultAdvantageConfig()))
-	// §III-C liveness: epoch-boundary gating prevents mid-round parameter changes
+	// Gate parameter changes at epoch boundaries.
 	controller.SetEpochGate(adaptive.NewEpochGate(adaptive.DefaultEpochGateConfig()))
-	// Def.1 non-degeneracy (ρ_evol > 0): entropy monitor detects premature convergence
+	// Monitor the distribution of recent action buckets.
 	controller.SetEntropyMonitor(adaptive.NewEntropyMonitor(adaptive.DefaultEntropyConfig()))
-	// §III-D P3: pre-argmax safety filter enforcing n_v >= 3f+1 per instance
+	// Require a certified fault budget for membership changes.
 	sf := adaptive.DefaultCertifiedSafetyFilter()
 	controller.SetSafetyFilter(&sf)
 	if cfg.AdaptiveTracePath != "" {
@@ -647,13 +646,13 @@ func (r *evolvbftAdaptiveRuntime) GetScenarioContext() adaptive.ScenarioContext 
 	return r.scenario
 }
 
-// buildTrustSnapshotsWithBayesian uses the BayesianEstimator (§III-D) when available,
+// buildTrustSnapshotsWithBayesian uses the BayesianEstimator when available,
 // falling back to leader reputation stats otherwise.
 func (r *evolvbftAdaptiveRuntime) buildTrustSnapshotsWithBayesian(reputation *hotstuff.LeaderReputation) []adaptive.TrustSnapshot {
 	if r.trustEst != nil && reputation != nil {
 		stats := reputation.GetAllStats()
 		now := time.Now()
-		// Feed epoch events into Bayesian estimator using real fields (Eq. 5)
+		// Feed epoch events into Bayesian estimator using real fields
 		for _, stat := range stats {
 			total := stat.Successes + stat.Timeouts + stat.NilBlocks
 			if total == 0 {
@@ -685,7 +684,7 @@ func (r *evolvbftAdaptiveRuntime) buildTrustSnapshotsWithBayesian(reputation *ho
 				FailureProbability: prob,
 				ClaimBoundary:      adaptive.TrustSnapshotBoundary,
 			}
-			// Populate Eq. 5 five-dimensional trust feature vector
+			// Populate five-dimensional trust feature vector
 			if fv, fvOK := r.trustEst.Features(stat.LeaderID); fvOK {
 				snap.TimeoutRate = fv[0]
 				snap.EquivocationRate = fv[1]
@@ -699,7 +698,7 @@ func (r *evolvbftAdaptiveRuntime) buildTrustSnapshotsWithBayesian(reputation *ho
 			sort.Slice(snapshots, func(i, j int) bool {
 				return snapshots[i].NodeID < snapshots[j].NodeID
 			})
-			// Publish local trust to cross-instance aggregator (§III-C).
+			// Publish local trust to cross-instance aggregator.
 			// In production, this report travels via GBC EntryTrust messages.
 			if r.trustAgg != nil && len(r.engines) > 0 {
 				for _, engine := range r.engines {
@@ -806,11 +805,11 @@ func (r *evolvbftAdaptiveRuntime) estimateFaults(valSet *types.ValidatorSet) int
 		if !ok {
 			continue
 		}
-		// Fuse local estimate with global cross-instance view (§III-C).
+		// Fuse local estimate with global cross-instance view.
 		if r.trustAgg != nil {
 			prob = r.trustAgg.FusedFaultProb(nodeID, prob)
 		}
-		// Temporal decay: stale trust drifts toward uncertain baseline (§III-D).
+		// Temporal decay: stale trust drifts toward uncertain baseline.
 		if r.trustDecay != nil {
 			prob = r.trustDecay.Decay(nodeID, prob, now)
 		}

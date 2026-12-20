@@ -2,7 +2,7 @@ package trust
 
 import "math"
 
-// Observation is one minimal behavioral sample consumed by the in-memory scaffold.
+// Observation is one minimal behavioral sample consumed by the in-memory estimator.
 // Success and Timeout are currently independent counters rather than a complete,
 // mutually exclusive event taxonomy.
 type Observation struct {
@@ -10,15 +10,14 @@ type Observation struct {
 	Timeout bool
 }
 
-// Config defines the bounded sliding-window behavior of the scaffold.
+// Config defines the bounded sliding-window behavior of the estimator.
 type Config struct {
 	WindowSize int
 	MinSamples int
 }
 
-// Score summarizes the current scaffold-level estimate for one node.
-// FailureProbability currently means timeout/failure ratio within the local window,
-// not a validated probabilistic fault model from the paper.
+// Score summarizes one node’s local window. FailureProbability is the
+// fraction of observations marked as timeouts.
 type Score struct {
 	NodeID             uint64
 	SampleCount        int
@@ -26,10 +25,7 @@ type Score struct {
 	FailureProbability float64
 }
 
-// --- Paper-grade trust model (§III-D, Eq. 5–6) ---
-
 // EpochEvent captures one epoch of consensus metadata for an agent.
-// These five counters map directly to the feature vector x_t^k in Eq. 5.
 type EpochEvent struct {
 	Timeouts      int     // d: timeout failures this epoch
 	Equivocations int     // e: equivocation events this epoch
@@ -37,12 +33,12 @@ type EpochEvent struct {
 	LatencyMs     float64 // round-trip latency this epoch (ms)
 }
 
-// FeatureVector is the 5-dimensional trust feature (Eq. 5).
+// FeatureVector contains three event rates and two latency statistics.
 //
 //	x = (d/W, e/W, v/W, τ̄, σ_τ)
 type FeatureVector [5]float64
 
-// FaultProb returns σ(w^T x + b) per Eq. 6.
+// FaultProb applies the sigmoid to the weighted features plus the bias.
 func (x FeatureVector) FaultProb(w [5]float64, b float64) float64 {
 	dot := b
 	for i := 0; i < 5; i++ {
@@ -58,7 +54,7 @@ type ClassifierWeights struct {
 	B float64
 }
 
-// BayesianConfig configures the paper-grade trust estimator.
+// BayesianConfig configures the sliding-window classifier.
 type BayesianConfig struct {
 	WindowSize   int               // W: sliding window length (epochs)
 	MinSamples   int               // minimum epochs before producing a score

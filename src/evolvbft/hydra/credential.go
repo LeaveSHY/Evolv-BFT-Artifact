@@ -5,10 +5,8 @@ package hydra
 
 import "errors"
 
-// CredentialVerifier is the admission filter interface for Sybil resistance
-// (§III-D, Algorithm 3). In production, implementations verify CA-issued
-// hardware-bound credentials with attested device identifiers. For simulation
-// and testing, use NoopCredentialVerifier which admits all join requests.
+// CredentialVerifier checks the credential supplied with a join request.
+// NoopCredentialVerifier accepts every request and is intended for tests.
 type CredentialVerifier interface {
 	// VerifyCredential checks a CA-issued credential presented during a
 	// join request. Returns nil if the credential is valid and the node

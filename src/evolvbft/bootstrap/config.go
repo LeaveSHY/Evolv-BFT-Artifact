@@ -17,7 +17,7 @@ var allowedAdaptivePolicies = map[string]struct{}{
 	"scripted":      {},
 	"http":          {},
 	"facmac-http":   {},
-	"sfac":          {}, // SFAC local policy (§III-D)
+	"sfac":          {}, // SFAC local policy
 }
 
 type EngineConfig struct {
@@ -182,7 +182,7 @@ func (c *EngineConfig) RequiresManifest() bool {
 
 func (c *EngineConfig) BuildPeerMap() (map[uint64]peer.AddrInfo, error) {
 	if strings.TrimSpace(c.Peers) == "" {
-		// Phase 7: No hardcoded peers — rely on DHT/mDNS discovery only
+		// Use peer discovery when no bootstrap addresses are configured.
 		return make(map[uint64]peer.AddrInfo), nil
 	}
 	return parsePeersMultiaddr(c.Peers)

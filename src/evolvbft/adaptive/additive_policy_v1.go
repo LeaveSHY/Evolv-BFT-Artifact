@@ -5,9 +5,8 @@ import (
 	"math"
 )
 
-// AdditivePolicyV1 is the explicitly versioned deployed actor described in
-// III-D. It is not an alias for the legacy Python policy or its training loop.
-// Scores are suggestions: this type cannot authorize or apply protocol effects.
+// AdditivePolicyV1 scores normalized features using a versioned set of heads.
+// Scores guide proposals. Protocol checks govern authorization and execution.
 type AdditivePolicyV1 struct {
 	Format  uint64           `json:"format"`
 	Version uint64           `json:"version"`
@@ -184,8 +183,8 @@ func ProjectAdditiveV1(previous, proposed AdditivePolicyV1) (AdditivePolicyV1, e
 	return out, nil
 }
 
-// MapPositiveParameterV1 applies the paper's forward mapping. Exploration is
-// supplied as an already-recorded latent value; no implicit RNG is consulted.
+// MapPositiveParameterV1 scales the installed value by 1 + tanh(score)/2
+// and rounds to an integer. The caller supplies the score after exploration.
 func MapPositiveParameterV1(installed uint64, score float64) (uint64, error) {
 	if installed == 0 || installed > 1<<52 || !finiteV1(score) {
 		return 0, ErrAdditiveContract

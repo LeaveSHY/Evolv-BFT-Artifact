@@ -159,20 +159,17 @@ func (n *P2PNetwork) Send(peerID peer.ID, data []byte) error {
 }
 
 // SendVoteToLeader sends a vote message directly to the leader node via unicast stream.
-// This implements Phase 7 vote delivery: votes go directly to the leader instead of broadcast.
 func (n *P2PNetwork) SendVoteToLeader(leaderNodeID uint64, data []byte) error {
 	return n.SendToNode(leaderNodeID, ProtocolVoteID, data)
 }
 
-// FindProviders finds peers providing a specific key (for DAS)
+// FindProviders returns an empty result. This transport does not perform provider lookup.
 func (n *P2PNetwork) FindProviders(key string) ([]peer.AddrInfo, error) {
-	// Placeholder for Phase 6 DAS integration
 	return nil, nil
 }
 
-// Provide announces that this node provides a key
+// Provide is a no-op. It makes no provider announcement.
 func (n *P2PNetwork) Provide(key string) error {
-	// Placeholder for Phase 6 DAS integration
 	return nil
 }
 

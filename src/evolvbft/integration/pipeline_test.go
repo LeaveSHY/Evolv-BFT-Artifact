@@ -264,7 +264,7 @@ func makeAgents(start, count int) []uint64 {
 func TestPipeline_GBCNodeProtocolPath(t *testing.T) {
 	// Verify that when GBC nodes are configured, the pipeline routes
 	// membership entries through the distributed Propose-Attest-Commit
-	// protocol (§III-C) instead of direct local log writes.
+	// protocol instead of direct local log writes.
 	numNodes := 4
 	transports := gbc.NewChannelTransportSet(numNodes, 256)
 
@@ -417,7 +417,7 @@ func TestPipeline_WaitsForGBCQuorumBeforeApplyingReconfig(t *testing.T) {
 
 func TestPipeline_PublishFailureRollback(t *testing.T) {
 	// Verify that when GBC publish fails, the pipeline does NOT apply
-	// local reconfiguration (commit-then-apply semantics from §III-E).
+	// local reconfiguration after commit.
 	// This is the defensive path that prevents split-brain membership.
 
 	// Create a node with ID 99 in a 4-member committee. Round-robin proposer

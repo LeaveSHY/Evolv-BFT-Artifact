@@ -39,7 +39,7 @@ func TestEWMAEstimator_Reset(t *testing.T) {
 }
 
 func TestEWMAEstimator_DefaultAlpha(t *testing.T) {
-	e := NewEWMAEstimator(0) // invalid, should default to 0.10 (Paper §III-D)
+	e := NewEWMAEstimator(0) // invalid, should default to 0.10
 	if e.alpha != 0.10 {
 		t.Fatalf("expected default alpha 0.10, got %f", e.alpha)
 	}

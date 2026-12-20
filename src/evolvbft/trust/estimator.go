@@ -1,25 +1,15 @@
 package trust
 
-// ═══════════════════════════════════════════════════════════════════════════════
-// DEPRECATED: This file contains a minimal sliding-window trust scaffold used
-// only during early prototyping. The production implementation is
-// CombinedEstimator in combined_estimator.go (Bayesian + EWMA, Eq. 5-6).
-//
-// Retained for reference only. All integration paths use CombinedEstimator.
-// ═══════════════════════════════════════════════════════════════════════════════
-
 import "sync"
 
-// Estimator is a minimal sliding-window trust scaffold.
-// It is not the full paper-grade Trust Estimation Model and only maintains
-// bounded in-memory behavioral counters for local aggregation.
+// Estimator maintains a bounded in-memory window of local outcomes per node.
 type Estimator struct {
 	mu      sync.RWMutex
 	config  Config
 	history map[uint64][]Observation
 }
 
-// NewEstimator constructs a scaffold with bounded per-node in-memory history.
+// NewEstimator constructs an estimator with bounded per-node in-memory history.
 func NewEstimator(config Config) *Estimator {
 	if config.WindowSize <= 0 {
 		config.WindowSize = 8
@@ -50,7 +40,7 @@ func (e *Estimator) Observe(nodeID uint64, observation Observation) {
 	e.history[nodeID] = history
 }
 
-// Score returns the current scaffold-level estimate if enough samples exist.
+// Score returns the local window estimate if enough samples exist.
 func (e *Estimator) Score(nodeID uint64) (Score, bool) {
 	e.mu.RLock()
 	defer e.mu.RUnlock()

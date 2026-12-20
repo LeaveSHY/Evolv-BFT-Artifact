@@ -15,15 +15,11 @@ import (
 const committedPrefixDigestProtocol = "evolvbft-gbc-committed-prefix-v1"
 
 // Log is the Global Beacon Chain append-only log recording cross-instance metadata
-// among the m instance primaries (Section III-C of the paper).
+// among instance primaries.
 //
-// It records five categories of verifiable metadata:
-//
-//	(i)   Aggregated quorum certificates (EntryQC)
-//	(ii)  Membership-change transactions (EntryMembership)
-//	(iii) Epoch-anchored checkpoints (EntryCheckpoint)
-//	(iv)  MARL policy updates (EntryPolicyUpdate)
-//	(v)   Cross-instance trust reports (EntryTrust) — Limitation (i) defense
+// EntryType distinguishes certificates, membership changes, checkpoints,
+// policy and configuration updates, trust reports, committee rotations
+// and migration evidence.
 //
 // Properties:
 //

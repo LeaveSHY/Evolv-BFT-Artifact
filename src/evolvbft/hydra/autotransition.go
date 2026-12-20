@@ -27,11 +27,10 @@ var logger = struct {
 	Error: func(format string, args ...interface{}) {},
 }
 
-// autoVoteCollector 收集 auto-transition 的投票并验证 quorum。
-// 只有在收集到 quorumSize 个不重复的有效投票后才允许 commit。
+// autoVoteCollector counts distinct verified votes bound to one candidate.
 type autoVoteCollector struct {
 	view         uint64
-	voters       map[uint64]struct{} // 已验证并绑定到候选配置的 validator ID（去重）
+	voters       map[uint64]struct{} // distinct validator IDs for this candidate
 	votes        map[uint64]*Vote
 	pendingVotes map[uint64]*AutoTransitionMessage
 	done         bool
@@ -49,8 +48,7 @@ type pendingAutoTransition struct {
 // AutoTransitionManager implements Hydra's configuration auto-transition protocol
 // Triggered when leader times out and cannot make progress.
 //
-// 安全模型：auto-transition 采用与共识相同的 2f+1 quorum 收集机制。
-// 单个 AutoVote 不可触发配置变更（防止拜占庭节点随意踢除诚实节点）。
+// Committing a transition requires the configured quorum of distinct voters.
 type AutoTransitionManager struct {
 	mu sync.RWMutex
 
@@ -63,7 +61,7 @@ type AutoTransitionManager struct {
 	// State
 	pendingAutoConfigs map[uint64]*pendingAutoTransition
 	isRunning          bool
-	nodeID             uint64 // 当前节点 ID
+	nodeID             uint64 // local validator ID
 
 	// Quorum-based vote collectors (keyed by view)
 	voteCollectors     map[uint64]*autoVoteCollector
@@ -210,7 +208,7 @@ func NewAutoTransitionManager(
 // ATM is shorthand
 type ATM = AutoTransitionManager
 
-// SetNodeID 设置当前节点 ID（由 HydraManager 在初始化时调用）
+// SetNodeID sets the local validator identity during initialization.
 func (atm *ATM) SetNodeID(id uint64) {
 	atm.mu.Lock()
 	defer atm.mu.Unlock()
@@ -691,8 +689,7 @@ func (atm *ATM) handleAutoPropose(msg *AutoTransitionMessage) error {
 	return nil
 }
 
-// handleAutoVote 收集 auto-transition 投票，只有在达到 2f+1 quorum 后才 commit。
-// 这是 G2 修复的核心：防止拜占庭节点通过单个 AutoVote 触发配置变更。
+// handleAutoVote checks a vote and commits only when the candidate has a quorum.
 func (atm *ATM) handleAutoVote(msg *AutoTransitionMessage) error {
 	var (
 		committedConfig *Configuration
@@ -1012,7 +1009,7 @@ func (atm *ATM) commitAutoTransitionLocked(msg *AutoTransitionMessage) (*Configu
 	return committedConfig, callback, nil
 }
 
-// GCCollectors 清理过期的 vote collector，防止内存泄漏
+// GCCollectors removes expired vote collectors.
 func (atm *ATM) GCCollectors(maxAge time.Duration) {
 	atm.mu.Lock()
 	defer atm.mu.Unlock()

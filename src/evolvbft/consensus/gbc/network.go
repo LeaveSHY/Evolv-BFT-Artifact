@@ -197,9 +197,6 @@ func syncResponseMatchesRequest(response SyncResponse, request SyncRequest) bool
 //   Committed - proposer broadcasts the entry with quorum attestations
 //   TimeoutVote - member broadcasts a signed timeout vote
 //   NewView   - member broadcasts a verified timeout certificate
-//
-// This corresponds to Section III-C of the paper: "The GBC maintains a
-// replicated, append-only log among the m instance primaries."
 // ═══════════════════════════════════════════════════════════════════════════════
 
 // MsgType identifies the GBC network message class.

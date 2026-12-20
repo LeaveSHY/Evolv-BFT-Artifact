@@ -56,7 +56,7 @@ type Controller struct {
 	started      bool
 
 	// Cold-start: counts ticks elapsed; when < config.WarmupEpochs the
-	// controller forces α_noop (§III-B cold-start conservative phase).
+	// controller forces α_noop during warmup.
 	epochCounter uint64
 }
 
@@ -81,9 +81,8 @@ func (c *Controller) SetRewardModel(model RewardModel) {
 	c.reward = model
 }
 
-// SetRegretTracker attaches a finite-run reward-gap diagnostic. If set, the
-// controller feeds PaperReward into the tracker every tick. This does not
-// instantiate or verify the Category-II exponential-weights theorem.
+// SetRegretTracker attaches a diagnostic for the four-term reward in the
+// legacy feedback path.
 func (c *Controller) SetRegretTracker(tracker *RegretTracker) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -101,14 +100,14 @@ func (c *Controller) RegretSnapshot() *RegretSnapshot {
 	return &snap
 }
 
-// SetExplorationBonus attaches a UCB exploration bonus tracker (Def.1 evidence-sensitivity).
+// SetExplorationBonus attaches a UCB exploration bonus tracker.
 func (c *Controller) SetExplorationBonus(eb *ExplorationBonus) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.exploration = eb
 }
 
-// SetLyapunovMonitor attaches a Lyapunov stability certificate tracker (§IV safety invariant).
+// SetLyapunovMonitor attaches a monitor for the weighted safety and reward signals.
 func (c *Controller) SetLyapunovMonitor(lm *LyapunovMonitor) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -146,7 +145,7 @@ func (c *Controller) AdvantageStats() *AdvantageStats {
 	return &stats
 }
 
-// SetEpochGate attaches an epoch-boundary parameter gate (§III-C liveness preservation).
+// SetEpochGate attaches the gate for parameter changes at epoch boundaries.
 // When set, actions are deferred to epoch boundaries rather than applied mid-round.
 func (c *Controller) SetEpochGate(gate *EpochGate) {
 	c.mu.Lock()
@@ -197,7 +196,7 @@ func (c *Controller) AdvanceEpoch(epoch uint64) error {
 	return nil
 }
 
-// SetEntropyMonitor attaches a policy entropy tracker (Def.1 non-degeneracy).
+// SetEntropyMonitor attaches a policy entropy tracker.
 func (c *Controller) SetEntropyMonitor(em *EntropyMonitor) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -298,7 +297,7 @@ func (c *Controller) Tick() error {
 	}
 	observation := c.observer.Observe()
 
-	// Cold-start phase (§III-B): output α_noop until WarmupEpochs ticks have
+	// Cold start: output α_noop until WarmupEpochs ticks have
 	// passed. This ensures the trust estimator accumulates sufficient evidence
 	// before the learned policy influences reconfiguration decisions.
 	c.epochCounter++
@@ -384,8 +383,7 @@ func (c *Controller) Tick() error {
 			rewardSignal.RoleRewards[k] = v
 		}
 	}
-	// Compute paper Eq.14 reward in parallel for alignment verification.
-	// This does NOT drive control decisions — it is logged for auditability.
+	// Log the four-term diagnostic separately from the controller reward.
 	deltaS := 1
 	if sf != nil {
 		deltaS = sf.DeltaS
@@ -394,11 +392,11 @@ func (c *Controller) Tick() error {
 	if legacyFeedback {
 		paperReward = PaperReward(observation, deltaS, DefaultPaperRewardWeights())
 	}
-	// Feed the finite-run diagnostic. This is not asymptotic convergence evidence.
+	// Record the observed reward gap.
 	if legacyFeedback && c.regret != nil {
 		c.regret.Observe(paperReward)
 	}
-	// Lyapunov stability certificate (§IV safety invariant).
+	// Evaluate the weighted diagnostic.
 	if lyapMon != nil {
 		var normRegret float64
 		if c.regret != nil {
@@ -416,7 +414,7 @@ func (c *Controller) Tick() error {
 			NormalizedRegret: normRegret,
 		})
 	}
-	// Policy entropy tracking (Def.1 non-degeneracy: ρ_evol > 0).
+	// Policy entropy tracking.
 	if entMon != nil {
 		entMon.Observe(maskedAction)
 	}
@@ -513,7 +511,7 @@ func (c *Controller) Tick() error {
 
 	// Send feedback to the Python server for online training (non-blocking).
 	if fp, ok := c.policy.(FeedbackPolicy); ok && legacyFeedback {
-		// UCB exploration bonus (Def.1 evidence-sensitivity): augment reward
+		// UCB exploration bonus: augment reward
 		// for under-explored action regions to encourage parameter space coverage.
 		feedbackReward := rewardSignal.Total
 		if explBonus != nil {

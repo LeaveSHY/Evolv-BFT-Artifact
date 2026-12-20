@@ -5,27 +5,8 @@ import (
 	"sync"
 )
 
-// ═══════════════════════════════════════════════════════════════════════════════
-// Value Baseline & Advantage Estimation — adaptive/advantage.go
-//
-// Paper Mapping:
-//   - SFAC (Safe Factored Actor-Critic, §III-C): the "Critic" component
-//   - Eq. policy-gradient: ∇J ∝ Σ A(s,a) · ∇log π(a|s)
-//   - Advantage A(s,a) = R(s,a) - V(s) reduces gradient variance
-//
-// Mechanism:
-//   The Go-side maintains a lightweight EMA baseline V̂(s) as a running
-//   estimate of expected reward. When computing the feedback reward for
-//   the Python SFAC policy, we subtract the baseline:
-//     feedback_advantage = reward + exploration_bonus - baseline
-//
-//   This has two key effects:
-//   (1) Reduces variance in policy gradient updates (faster convergence)
-//   (2) Differentiates truly good actions from average performance
-//
-// The EMA baseline adapts to non-stationary reward distributions (which
-// arise naturally as the adversary evolves and the system reconfigures).
-// ═══════════════════════════════════════════════════════════════════════════════
+// The value baseline tracks an exponential moving average of rewards.
+// Subtracting it expresses the feedback relative to recent rewards.
 
 // AdvantageConfig controls the value baseline estimator.
 type AdvantageConfig struct {

@@ -2,24 +2,12 @@ package adaptive
 
 import "math"
 
-// ═══════════════════════════════════════════════════════════════════════════════
-// BFT Safety Constraints (Section III-D, Algorithm 1 lines 13-17)
-//
-// Implements the paper's pre-argmax safety filter and Lyapunov-inspired
-// safety margin computation for the adaptive trust management layer.
-//
-// Three mechanisms, defense-in-depth:
-//   1. Hard Mask (P3): n_v >= 3f_v + 1 quorum invariant — blocks unsafe evictions
-//   2. Safety Margin: penalizes proximity to quorum boundary (λ₄ in reward)
-//   3. Coupled Constraint: cross-instance total validator budget check
-// ═══════════════════════════════════════════════════════════════════════════════
+// Membership filters check the proposed validator counts and fault budgets.
+// Margin penalties provide a separate signal for policy feedback.
 
-// SafetyFilter implements the pre-argmax safety mask from Algorithm 5 (Appendix).
-// It enforces the BFT quorum invariant: n_after >= 3f + 1 + DeltaS for all instances.
+// SafetyFilter checks membership proposals before they can take effect.
 type SafetyFilter struct {
-	// DeltaS: additive safety margin above 3f+1 (paper: δ_s ≥ 0).
-	// Algorithm 5 line 5: n_after >= 3f_i^rep + 1 + δ_s.
-	// Default 1 ensures one-eviction headroom before reaching the BFT boundary.
+	// DeltaS is the required surplus above 3f+1 after pending changes.
 	DeltaS int
 
 	// GlobalBudgetMin: minimum total validators across all instances.
@@ -34,10 +22,10 @@ type SafetyFilter struct {
 }
 
 // DefaultSafetyFilter returns a filter with standard BFT safety parameters.
-// DeltaS=1 matches the paper's δ_s=1 used in experiments.
+// The default requests one extra validator above the minimum.
 func DefaultSafetyFilter() SafetyFilter {
 	return SafetyFilter{
-		DeltaS:          1, // paper Algorithm 5: δ_s ≥ 1
+		DeltaS:          1,
 		GlobalBudgetMin: 4, // minimum 4 validators globally
 	}
 }
@@ -59,11 +47,8 @@ type InstanceState struct {
 	CommitteeSize  int // current committee size
 	PendingEvicts  int // number of evictions proposed in this action
 	PendingAdmits  int // number of admissions proposed in this action
-	// FaultsEstimate: trust system's estimate of Byzantine nodes remaining
-	// AFTER the proposed evictions (paper: f_i^rep). Conservative default: 1.
-	// The safety filter uses this as the f in "n_after >= 3f+1+δ_s".
-	// This ensures monotonicity: with fixed f, more evictions only reduce
-	// nAfter, making the check strictly harder to pass.
+	// FaultsEstimate is a fallback for callers without a certified budget.
+	// In certified mode an estimate alone cannot authorize membership changes.
 	FaultsEstimate         int
 	CertifiedFaultBudget   int
 	CertifiedBudgetSet     bool
@@ -98,12 +83,8 @@ func MinValidatorsForSafety(currentValidators int, deltaS int) int {
 	return 4 + deltaS
 }
 
-// ComputePhi implements the Joint Safety Invariant Φ_t from §IV Definition 3:
-//
-//	Φ(Σ_t) = min( min_j(|Ω_t^j| - 3f_j - 1), m_GBC - 3f_GBC - 1 )
-//
-// Returns the minimum safety margin across all instances and GBC.
-// Φ ≥ 0 is required for BFT safety; Φ > 0 indicates headroom.
+// ComputePhi returns the minimum surplus above 3f+1 across the global
+// committee and the instances, including pending evictions and admissions.
 func ComputePhi(instances []InstanceState, gbcMembers int, gbcFaults int) int {
 	phi := gbcMembers - 3*gbcFaults - 1
 	for _, inst := range instances {
@@ -115,23 +96,12 @@ func ComputePhi(instances []InstanceState, gbcMembers int, gbcFaults int) int {
 	return phi
 }
 
-// CheckQuorumInvariant verifies the BFT quorum invariant for a single instance.
-// Returns true if the action is safe (n_after >= 3f_i^rep + 1 + δ_s).
-//
-// This implements Algorithm 5, line 5:
-//
-//	n_after = |Ω_t^i| - |{k : reconfig_t^{i,k} = -1}|
-//	if n_after < 3f_i^rep + 1 + δ_s: block (mask action)
-//
-// Monotonicity guarantee: in production f is taken from the installed
-// CertifiedFaultBudget, NOT from the trust system's estimate and NOT derived
-// from nAfter.  The legacy filter may still use FaultsEstimate for isolated
-// compatibility callers that have not enabled RequireCertifiedBudget.
-// With fixed f, reducing nAfter (more evictions) can only make the check
-// harder — eliminating the non-monotonic "cliff effect" of threshold(nAfter).
-//
-// Special case: if no membership change is proposed (PendingEvicts==0 and
-// PendingAdmits==0), the action cannot violate safety and is always permitted.
+// CheckQuorumInvariant tests the size of a proposed membership against
+// 3f + 1 + DeltaS, counting pending admissions and subtracting pending evictions.
+// The filter uses a minimum fault budget of one for membership changes.
+// With a fixed fault budget, each additional eviction reduces the margin.
+// The certified filter requires an installed budget for every membership
+// change. An action with no admissions or evictions passes this check.
 func (sf SafetyFilter) CheckQuorumInvariant(state InstanceState) bool {
 	// No membership change → cannot worsen safety
 	if state.PendingEvicts == 0 && state.PendingAdmits == 0 {
@@ -144,8 +114,7 @@ func (sf SafetyFilter) CheckQuorumInvariant(state InstanceState) bool {
 	if nAfter < 1 {
 		return false
 	}
-	// f from trust system's estimate (paper: f_i^rep).
-	// Conservative default: at least 1 fault tolerance required.
+	// Use the installed budget when available, with a minimum of one.
 	f := stateFaultBudget(state)
 	if f < 1 {
 		f = 1
@@ -324,18 +293,8 @@ func reconfigCounts(action AgentAction) (int, int) {
 	return evicts, admits
 }
 
-// ═══════════════════════════════════════════════════════════════════════════════
-// Safety Margin (Lyapunov-inspired drift measure)
-//
-// Computes how far each instance is from the quorum boundary.
-// Used as the λ₄ penalty term in the reward function (Eq. reward in paper).
-//
-// Lyapunov function: V(s) = Σ_i max(0, threshold_i - n_after_i)²
-// Safety margin:    margin_i = (n_v^i - (3f_v^i + 1)) / n_v^i
-//
-// When margin > 0, we are safe. When margin → 0, we approach the boundary.
-// The reward penalty is -λ₄ * Σ_i max(0, 1 - margin_i/target_margin).
-// ═══════════════════════════════════════════════════════════════════════════════
+// The drift metric tracks changes in squared shortfalls from a target
+// fractional margin. It is separate from the certified membership check.
 
 // SafetyMarginConfig configures the Lyapunov safety margin computation.
 type SafetyMarginConfig struct {

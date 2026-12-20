@@ -43,9 +43,16 @@ States is the largest distinct-state count among the positive runs for each row.
 
 ## Model scope
 
+The [notation guide](../README.md#notation-and-code) uses $q_e$ for the quorum in configuration $e$. The two models below represent the same four-voter threshold in different ways.
+
+| Model | Quorum in the model | Rounds or views |
+| --- | --- | --- |
+| [GeneratedControl](models/GeneratedControl.tla) | `Q = 3` of four members in [the control configuration](configs/control_positive.cfg) | Rounds 1–3 |
+| [DataSelection](models/DataSelection.tla) | `Quorum(S)` requires two honest supporters because one Byzantine share is always available | Votes in views 0 and 1, selection into view 2 |
+
 - **Quorums and binding.** Report coverage enumerates four validators with one fault and seven with two. Core binding treats hashes as injective and varies the seven fields of a signed message individually.
 - **Progress and recovery.** The interface models use three responsive replicas for entry, late evidence and share recovery. They assume valid inputs where specified. `FairSpec` imposes weak fairness on the actions named in each model. `RecoveryIntents` follows one replica across closure, a crash, restart and retry.
-- **Control.** Four validators, one Byzantine, two values and three rounds. A single action forms a prepared certificate from a quorum. Commit shares are explicit. The two negative controls expose a conflicting higher-round prepared value after a commit.
-- **Data.** Three honest voters are explicit. One Byzantine share is always available, so two honest shares suffice. The model generates votes in views 0 and 1, then checks parent coverage for selection into view 2. It allows delayed publication, aggregation and one crash. Full reports yield 499,127 distinct states and compact confirmations yield 2,014,621.
+- **Control.** A single action forms a prepared certificate for one of two values from a quorum. Commit shares are explicit. The two negative controls expose a conflicting higher-round prepared value after a commit.
+- **Data.** The model checks parent coverage with delayed publication, aggregation and one crash. Full reports yield 499,127 distinct states and compact confirmations yield 2,014,621.
 
 The configurations disable deadlock checking. Progress checks use the temporal properties in the corresponding configurations. The control and data models reduce the state space by permuting honest identities.

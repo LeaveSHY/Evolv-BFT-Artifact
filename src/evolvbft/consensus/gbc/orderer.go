@@ -14,9 +14,7 @@ import (
 )
 
 // Orderer implements cross-instance global ordering on top of the GBC log.
-// It collects committed block metadata from m instances and produces a total
-// order by (epoch, rank, instanceID), matching the paper's description of
-// GBC as the global ordering backbone (§III-C).
+// Within each epoch it sorts committed metadata by rank, then by instance ID.
 //
 // The ordering protocol:
 //  1. Each instance primary publishes its committed block QC to the GBC.
@@ -168,8 +166,6 @@ func (o *Orderer) SubmitCommit(commit InstanceCommit) error {
 
 // produceGlobalOrder sorts the epoch's commits into the canonical total order:
 // primary sort by rank (ascending), secondary by instanceID (ascending).
-// This matches the paper's interleaved ordering where blocks from different
-// instances are globally ordered by their consensus rank.
 func (o *Orderer) produceGlobalOrder(commits []InstanceCommit) []InstanceCommit {
 	ordered := make([]InstanceCommit, len(commits))
 	for i, commit := range commits {

@@ -12,17 +12,8 @@ import (
 	"time"
 )
 
-// SFACPolicy wraps the Python SFAC trust manager as an HTTP policy.
-// It sends trust feature vectors and instance observations, and receives
-// per-agent reconfiguration actions from the trained MARL policy.
-//
-// Protocol:
-//
-//	POST /sfac/decide
-//	Request:  SFACRequest  (trust features + observations per instance)
-//	Response: SFACResponse (per-agent actions: reconfig, rotate, param)
-//
-// The Python server wraps the trained SFAC PPO model from experiments/sfac_ppo.py.
+// SFACPolicy sends SFACRequest observations to an external policy service
+// at POST /sfac/decide and decodes the SFACResponse into proposed actions.
 type SFACPolicy struct {
 	url       string
 	client    *http.Client
@@ -45,10 +36,10 @@ type SFACInstanceRequest struct {
 	Throughput     float64            `json:"throughput"`
 	Latency        float64            `json:"latency"`
 	ViewChanges    int                `json:"view_changes"`
-	TrustFeatures  []SFACTrustFeature `json:"trust_features"` // per-agent features (Eq. 5)
+	TrustFeatures  []SFACTrustFeature `json:"trust_features"` // per-agent features
 }
 
-// SFACTrustFeature is the 5-dim trust feature vector (Eq. 5) for one agent.
+// SFACTrustFeature is the 5-dim trust feature vector for one agent.
 type SFACTrustFeature struct {
 	AgentID          uint64  `json:"agent_id"`
 	TimeoutRate      float64 `json:"timeout_rate"`      // d_t^k / W

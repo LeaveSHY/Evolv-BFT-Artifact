@@ -5,30 +5,13 @@ import (
 	"sync"
 )
 
-// ═══════════════════════════════════════════════════════════════════════════════
-// Diagnostic reward-gap tracker (not a theorem verifier)
-//
-// Tracks R(T) = Σ_{t=1}^{T} [r*(s_t) - r_π(s_t)] where:
-//   - r*(s_t) is the best achievable reward at state s_t (hindsight optimum)
-//   - r_π(s_t) is the reward actually received by the learned policy
-//
-// This finite-run diagnostic compares observed reward with a configured scalar
-// ceiling (or the running observed maximum). It is not the paper's comparator
-// regret, does not instantiate the analytical exponential-weights controller,
-// and cannot verify an asymptotic O(√T) claim for deployed FACMAC.
-//
-// Usage:
-//   tracker := NewRegretTracker(RegretConfig{RewardUpperBound: 10.0})
-//   tracker.Observe(actualReward)
-//   fmt.Printf("Regret at T=%d: %.2f (normalized: %.4f)\n",
-//       tracker.T(), tracker.CumulativeRegret(), tracker.NormalizedRegret())
-// ═══════════════════════════════════════════════════════════════════════════════
+// The diagnostic accumulates the gap between observed reward and a fixed
+// reference or running maximum. Its values describe the sampled run.
 
 // RegretConfig configures the regret tracker.
 type RegretConfig struct {
-	// RewardUpperBound is the maximum achievable reward per step (r_max).
-	// Used as the hindsight optimum when no oracle is available.
-	// Default: estimated from observed maximum.
+	// RewardUpperBound sets a fixed reference when positive. Otherwise the
+	// tracker uses the largest reward observed so far.
 	RewardUpperBound float64
 
 	// WindowSize for sliding-window regret analysis (0 = track all).
@@ -50,9 +33,7 @@ type RegretTracker struct {
 	sqrtTHistory  []float64 // optional: record regret/√T for convergence plots
 }
 
-// NewRegretTracker creates a regret tracker. If config.RewardUpperBound > 0,
-// it uses that as the hindsight optimum. Otherwise, it uses the running
-// maximum observed reward (conservative lower bound on regret).
+// NewRegretTracker constructs a tracker for a single reward stream.
 func NewRegretTracker(config RegretConfig) *RegretTracker {
 	rt := &RegretTracker{
 		config:        config,
@@ -95,15 +76,14 @@ func (rt *RegretTracker) Observe(reward float64) {
 	}
 }
 
-// CumulativeRegret returns R(T) = Σ (r* - r_t).
+// CumulativeRegret sums max(0, reference - reward) over observed steps.
 func (rt *RegretTracker) CumulativeRegret() float64 {
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
 	return rt.cumulRegret
 }
 
-// NormalizedRegret returns R(T)/T (average per-step regret).
-// Approaches 0 for no-regret algorithms.
+// NormalizedRegret returns the mean observed gap per step.
 func (rt *RegretTracker) NormalizedRegret() float64 {
 	rt.mu.Lock()
 	defer rt.mu.Unlock()

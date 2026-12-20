@@ -5,25 +5,8 @@ import (
 	"time"
 )
 
-// ═══════════════════════════════════════════════════════════════════════════════
-// Epoch-Boundary Parameter Gating — adaptive/epoch_gate.go
-//
-// Paper Mapping:
-//   - §III-C Self-Evolving Adaptation: "parameters updated at epoch boundaries"
-//   - §IV Theorem (liveness): adaptation preserves liveness by gating changes
-//     to safe transition points (epoch boundaries, not mid-round)
-//
-// Mechanism:
-//   The EpochGate sits between the Controller decision and the Actuator.
-//   Actions produced by SFAC are NOT applied immediately — they are held
-//   (gated) until the next epoch boundary arrives. This ensures:
-//   (1) Consensus rounds in progress are not disrupted by parameter changes
-//   (2) A minimum cooldown between consecutive actions prevents oscillation
-//   (3) Emergency safety overrides can bypass gating when n < 3f+1 is imminent
-//
-//   Flow: Controller.Tick() → EpochGate.Submit(action) → [hold]
-//         Runtime.AdvanceEpoch() → EpochGate.Release() → Actuator.Apply()
-// ═══════════════════════════════════════════════════════════════════════════════
+// The gate can defer parameter changes to a later epoch boundary.
+// A cooldown limits consecutive releases. Emergency overrides can bypass the gate.
 
 // EpochGateConfig controls the gating behavior.
 type EpochGateConfig struct {

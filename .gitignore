@@ -1,0 +1,16 @@
+/build/
+/configs/
+/deploy/configs/
+/experiments/results/
+genesis.json
+genesis.operator-only.json
+benchmark_1k_results.json
+__pycache__/
+*.pyc
+*.test
+*.exe
+*.log
+*.key
+*.pem
+/tla/tla2tools.jar
+/tla/states/

@@ -19,8 +19,7 @@ import (
 // ═══════════════════════════════════════════════════════════════════════════════
 // GBC Node: Distributed GBC Protocol
 //
-// Implements the replicated append-only log protocol among m instance primaries
-// as described in Section III-C. The protocol for each entry:
+// Instance primaries replicate an append-only log. Each entry follows these steps.
 //
 //   1. Propose:  The round-robin proposer creates an entry and broadcasts it.
 //   2. Attest:   Each honest primary verifies the entry and sends an attestation.

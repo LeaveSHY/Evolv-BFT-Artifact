@@ -1,12 +1,13 @@
 package main
 
 import (
-	"fmt"
 	"evolvbft/evolvbft/benchmark"
+	"fmt"
 )
 
 func main() {
-	// Old model (consensus_bench) with m=15
+	fmt.Println("Simulation: comparing latency models with different instance counts and batch sizes")
+	// Pipelined consensus model with m=15
 	cfg := benchmark.ConsensusConfig{
 		NumReplicas:   1000,
 		NumInstances:  15,
@@ -18,20 +19,20 @@ func main() {
 		PipelineDepth: 4,
 	}
 	result := benchmark.RunConsensusBenchmark(cfg, "evolvbft")
-	fmt.Printf("Old model (m=15): %.1f ktx/s, p50=%.1f ms, p99=%.1f ms\n",
+	fmt.Printf("Pipelined consensus model (m=15): %.1f ktx/s, p50=%.1f ms, p99=%.1f ms\n",
 		result.ThroughputKtxs, result.LatencyP50Ms, result.LatencyP99Ms)
 
-	// New model with reconfig (default)
+	// Scale model with reconfig (default)
 	cfg2 := benchmark.Default1000NodeConfig()
 	result2 := benchmark.RunScaleBenchmark(cfg2, 500)
-	fmt.Printf("New model (m=10, w/ reconfig): %.1f ktx/s, p50=%.1f ms, p99=%.1f ms, reconfig=%.1f%%\n",
-		result2.ThroughputKtxs, result2.LatencyP50Ms, result2.LatencyP99Ms, result2.ReconfigOverheadPct)
+	fmt.Printf("Scale model (m=10, w/ reconfig): %.1f ktx/s, p50=%.1f ms, p99=%.1f ms, reconfig_rounds=%.1f%%\n",
+		result2.ThroughputKtxs, result2.LatencyP50Ms, result2.LatencyP99Ms, result2.ReconfigRoundsPct)
 
-	// New model without reconfig (steady state)
+	// Scale model without reconfig (steady state)
 	cfg3 := benchmark.Default1000NodeConfig()
 	cfg3.ReconfigIntervalMs = 0
 	result3 := benchmark.RunScaleBenchmark(cfg3, 500)
-	fmt.Printf("New model (m=10, no reconfig): %.1f ktx/s, p50=%.1f ms, p99=%.1f ms\n",
+	fmt.Printf("Scale model (m=10, no reconfig): %.1f ktx/s, p50=%.1f ms, p99=%.1f ms\n",
 		result3.ThroughputKtxs, result3.LatencyP50Ms, result3.LatencyP99Ms)
 
 	// Scaling sweep (steady state, no reconfig)

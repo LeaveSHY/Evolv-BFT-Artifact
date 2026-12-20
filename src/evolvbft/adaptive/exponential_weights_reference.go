@@ -8,7 +8,7 @@ import (
 )
 
 // ExponentialWeightsExpert is one member of the fixed finite expert catalog
-// used by the analytical Category-II reference controller. CertifiedSafe is an
+// used by the full-information reference controller. CertifiedSafe is an
 // explicit catalog-construction contract, not a substitute for the runtime
 // SafetyFilter or activation certificate checks.
 type ExponentialWeightsExpert struct {
@@ -17,12 +17,9 @@ type ExponentialWeightsExpert struct {
 	CertifiedSafe bool
 }
 
-// ExponentialWeightsReference is an executable full-information reference for
-// the standard exponential-weights argument in the paper. It is deliberately
-// separate from FACMAC: every round requires the complete loss vector for the
-// fixed expert catalog. Production telemetry supplies only realized feedback,
-// so this type is an analysis/test reference unless an external oracle provides
-// those counterfactual losses.
+// ExponentialWeightsReference updates a fixed catalog of experts using a
+// complete loss vector each round. It requires counterfactual losses in
+// addition to the feedback for the action that ran.
 //
 // When used as a Policy, its selected Action still traverses Controller's
 // governance, certified SafetyFilter, epoch gate, and Actuator path. The common
@@ -150,9 +147,8 @@ func (p *ExponentialWeightsReference) Steps() int {
 	return p.steps
 }
 
-// PotentialBound returns log(K)/gamma + gamma*R^2*T/8, the explicit bound
-// implemented by the paper's exponential-potential calculation. It is a bound
-// for this full-information reference, not for FACMAC.
+// PotentialBound returns log(K)/gamma + gamma*R^2*T/8 for this
+// full-information reference controller.
 func (p *ExponentialWeightsReference) PotentialBound(horizon int) (float64, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()

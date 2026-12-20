@@ -1,8 +1,4 @@
-// Package trust — loader for SFAC-trained classifier weights.
-//
-// Reads JSON exported by experiments/export_trust_weights.py so the Go
-// integration tests use the same (w, b) the Python MARL pipeline trained
-// instead of a hand-tuned vector. Closes audit gap G4 / D-10.
+// Package trust estimates node behavior from recent events and local outcomes.
 package trust
 
 import (
@@ -11,8 +7,7 @@ import (
 	"os"
 )
 
-// classifierWeightsJSON is the on-disk schema produced by
-// experiments/export_trust_weights.py.
+// classifierWeightsJSON stores five weights, a bias and optional source metadata.
 type classifierWeightsJSON struct {
 	W          []float64 `json:"W"`
 	B          float64   `json:"B"`
@@ -45,9 +40,8 @@ func LoadClassifierFromJSON(path string) (ClassifierWeights, error) {
 	return ClassifierWeights{W: w, B: raw.B}, nil
 }
 
-// LoadClassifierOrFallback attempts to load trained weights from path; if any
-// error occurs (typically missing checkpoint pre-G2), it returns the supplied
-// fallback weights together with the error so callers can log a warning.
+// LoadClassifierOrFallback returns the supplied weights and the load error
+// when the classifier file is missing or invalid.
 func LoadClassifierOrFallback(
 	path string, fallback ClassifierWeights,
 ) (ClassifierWeights, error) {

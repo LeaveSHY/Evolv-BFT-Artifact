@@ -7,8 +7,7 @@ import (
 	"fmt"
 )
 
-// Checkpoint records the minimal committed metadata currently published into the local GBC scaffold.
-// It reflects only local checkpoint sink semantics, not a paper-grade global beacon chain checkpoint proof.
+// Checkpoint records committed metadata for the local checkpoint sink.
 type Checkpoint struct {
 	InstanceID      uint64 `json:"instance_id"`
 	LocalHeight     uint64 `json:"local_height"`

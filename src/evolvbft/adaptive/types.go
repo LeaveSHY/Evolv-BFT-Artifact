@@ -6,23 +6,22 @@ const SchemaVersion = "evolvbft-adaptive-v1"
 
 const (
 	TraceTruthLevel               = "runtime_owned_trace"
-	TraceClaimBoundary            = "authoritative Go runtime trace of candidate, governed, safety-masked, and applied adaptive actions; optimizer convergence remains delegated to the SFAC policy"
-	AdminClaimBoundary            = "authoritative runtime adaptive status surface for sanitized SFAC actions; not trust-estimator authority or MOISE+ organization authority"
-	TrustSnapshotBoundary         = "derived runtime evidence from LeaderReputation counters; not a first-class trust estimator, trust authority, or paper-grade probability model"
+	TraceClaimBoundary            = "Go runtime trace of proposed, governed, safety-filtered and applied actions"
+	AdminClaimBoundary            = "runtime status for sanitized SFAC actions, not trust-estimator authority or MOISE+ organization authority"
+	TrustSnapshotBoundary         = "local reputation counters or classifier scores for policy input only, without voting or membership authority"
 	OrganizationSemanticsAbsent   = "absent"
-	OrganizationSemanticsBoundary = "organization-role semantics absent from the authoritative runtime adaptive surface; current governed outputs are not equivalent to MOISE+ role decomposition or organization authority"
+	OrganizationSemanticsBoundary = "governed actions are not equivalent to MOISE+ role decomposition and grant no organizational authority"
 )
 
+// TrustSnapshot summarizes local counters or classifier estimates for one node.
 type TrustSnapshot struct {
-	// Snapshot of local leader outcome counters derived from LeaderReputation,
-	// not a complete trust estimator output or paper-grade probability model.
 	NodeID             uint64  `json:"node_id"`
 	SampleCount        uint64  `json:"sample_count"`
 	SuccessRate        float64 `json:"success_rate"`
 	FailureProbability float64 `json:"failure_probability"`
 	ClaimBoundary      string  `json:"claim_boundary"`
 
-	// Trust feature vector (Eq. 5) — populated from LeaderReputation.TrustFeatureVector()
+	// Windowed event rates and normalized latency statistics.
 	TimeoutRate      float64 `json:"timeout_rate,omitempty"`      // d_t^k / W
 	EquivocationRate float64 `json:"equivocation_rate,omitempty"` // e_t^k / W
 	ViewChangeRate   float64 `json:"view_change_rate,omitempty"`  // v_t^k / W
@@ -168,7 +167,7 @@ type Config struct {
 	Enabled  bool
 	Interval time.Duration
 	// WarmupEpochs: number of initial epochs during which the controller
-	// outputs α_noop regardless of policy output (§III-B cold-start).
+	// outputs α_noop regardless of policy output.
 	// The safety mask remains active; warmup only suppresses learned actions
 	// until the trust estimator accumulates sufficient evidence.
 	// Default 0 means no warmup (backwards-compatible).
@@ -202,7 +201,7 @@ type TrajectorySample struct {
 	GovernanceDelta bool                `json:"governance_delta"`
 	GuardrailDelta  bool                `json:"guardrail_delta"`
 	Reward          float64             `json:"reward"`
-	PaperReward     float64             `json:"paper_reward"` // Eq.14 alignment metric
+	PaperReward     float64             `json:"paper_reward"` // four-term reward diagnostic
 	TeamReward      float64             `json:"team_reward"`
 	RoleRewards     map[string]float64  `json:"role_rewards,omitempty"`
 	SchemaVersion   string              `json:"schema_version"`

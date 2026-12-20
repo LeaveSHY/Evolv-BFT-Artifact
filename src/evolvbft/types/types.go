@@ -290,7 +290,7 @@ type Block struct {
 	// Metadata
 	Timestamp int64
 
-	// Phase 5: Random Beacon (Seed for next view/epoch)
+	// Random beacon seed for the next view or epoch
 	Randomness []byte
 }
 

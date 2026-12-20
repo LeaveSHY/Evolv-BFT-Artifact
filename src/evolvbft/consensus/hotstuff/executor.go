@@ -79,12 +79,8 @@ type CertifiedActivationBarrier func(block *types.Block, activationRank uint64) 
 
 // Executor manages transaction execution and validator set updates.
 //
-// G4 fix (epoch safety barrier): Reconfig events discovered during ExecuteBlock
-// are NOT applied immediately. Instead they are queued in pendingReconfigs and
-// only applied when CommitReconfigs() is called from the globally ordered commit
-// path. This guarantees that a configuration change takes effect only after the
-// block containing it has been globally confirmed, preserving quorum
-// intersection across epochs.
+// ExecuteBlock queues reconfiguration events. The globally ordered commit
+// path invokes CommitReconfigs after confirmation of the containing block.
 type Executor struct {
 	mu       sync.RWMutex
 	commitMu sync.Mutex
@@ -98,7 +94,7 @@ type Executor struct {
 	// epoch, and receipts must preserve all four signing-domain coordinates.
 	installedDomains map[uint64]types.SigningDomain
 
-	// Pending Reconfiguration queue (G4 fix: applied only at commit points)
+	// Pending Reconfiguration queue (applied only at commit points)
 	pendingReconfigs []*pendingReconfigEntry
 
 	// Vertex resolution (injected, references Mempool)
@@ -654,7 +650,7 @@ func (e *Executor) StartupConfigurationSealed() bool {
 // In Multi-Leader BFT, the block contains VertexCertificates pointing to DAG vertices.
 // We resolve each cert to its vertex, then execute the transactions within.
 //
-// G4 fix: Reconfig events are queued but NOT applied here. They are applied
+// Reconfiguration events are queued but NOT applied here. They are applied
 // only when CommitReconfigs(blockHeight) is called from the commit path.
 func (e *Executor) ExecuteBlock(block *types.Block) error {
 	e.commitMu.Lock()
@@ -728,7 +724,7 @@ func (e *Executor) executeBlockLocked(block *types.Block) error {
 	logger.Info("Executed block height=%d epoch=%d certs=%d txs_executed=%d reconfigs=%d",
 		block.Height, block.Epoch, len(block.Payload), txsExecuted, len(reconfigEvents))
 
-	// G4 fix: Queue reconfig events instead of applying immediately.
+	// Queue reconfig events instead of applying immediately.
 	// They will be applied when CommitReconfigs() is called from the commit path.
 	for _, reconfig := range reconfigEvents {
 		e.pendingReconfigs = append(e.pendingReconfigs, &pendingReconfigEntry{
@@ -1318,9 +1314,8 @@ func applyReconfig(currentValSet *types.ValidatorSet, data *types.ReconfigData, 
 		return currentValSet, nil
 	}
 
-	// Defense-in-depth: BFT safety invariant guard (Theorem reconfig-safety).
-	// Reject any reconfiguration that would drop below minimum BFT threshold
-	// (n >= 4 for f >= 1) or remove more than f validators in a single block.
+	// A leave must retain at least four validators and remove no more than
+	// floor((oldSize-1)/3) in a single block.
 	if data.Type == types.ReconfigLeave || data.Type == types.ReconfigAutoLeave {
 		nAfter := len(newValSet.Validators)
 		if nAfter < 4 {

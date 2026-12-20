@@ -13,8 +13,8 @@ import (
 	"evolvbft/evolvbft/consensus/hotstuff"
 )
 
-// Contract is immutable before the first sample. Weights convert the declared
-// integer units to reward; it is not the paper's complete damage objective.
+// FeedbackContractV1 fixes the weights for successful and failed outcomes,
+// work and waiting time before the first sample.
 type FeedbackContractV1 struct {
 	History                         string
 	Success, Failure, Work, Waiting float64

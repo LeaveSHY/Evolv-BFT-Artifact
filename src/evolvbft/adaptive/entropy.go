@@ -5,30 +5,8 @@ import (
 	"sync"
 )
 
-// ═══════════════════════════════════════════════════════════════════════════════
-// Policy Entropy Monitor — adaptive/entropy.go
-//
-// Paper Mapping:
-//   - Definition 1 (P3, §IV): Self-evolving non-triviality condition (ii)
-//     ρ_evol > 0 — "the protocol continues to adapt (non-degenerate)"
-//   - Theorem regret-bound: requires that exploration does not collapse
-//
-// Mechanism:
-//   Tracks the empirical action distribution entropy H(π) over a sliding
-//   window. If entropy drops below a threshold, the policy has converged
-//   prematurely (i.e., always picking the same action regardless of state).
-//   This violates the self-evolving requirement.
-//
-//   H(π) = -Σ p(a) log₂ p(a)
-//
-//   High entropy: diverse actions (exploring / adapting)
-//   Low entropy: deterministic (converged, possibly prematurely)
-//   Zero entropy: degenerate (single action always selected)
-//
-//   The monitor uses the action bucket frequencies from a ring buffer of
-//   recent decisions. It does NOT interfere with the policy — it only
-//   observes and reports. A low-entropy alarm can trigger exploration reset.
-// ═══════════════════════════════════════════════════════════════════════════════
+// The monitor estimates entropy from the frequencies of recent action buckets.
+// A low value indicates that the sampled actions concentrate in a few buckets.
 
 // EntropyConfig controls the policy entropy monitor.
 type EntropyConfig struct {

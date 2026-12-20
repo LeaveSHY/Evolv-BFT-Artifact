@@ -15,7 +15,11 @@ import (
 	"evolvbft/evolvbft/types"
 )
 
+// Each successful round represents one batch of fixed-size payloads.
+// Duration includes all attempted rounds, including unsuccessful attempts.
 type consensusBenchResult struct {
+	EvidenceClass    string  `json:"evidence_class"`
+	MeasurementScope string  `json:"measurement_scope"`
 	ClusterSize      int     `json:"cluster_size"`
 	NetworkDelayMs   float64 `json:"network_delay_ms"`
 	RoundsCompleted  int     `json:"rounds_completed"`
@@ -32,7 +36,7 @@ func writeBenchmarkTestOutput(t *testing.T, filename string, body []byte) {
 	t.Helper()
 	outDir := os.Getenv("EVOLVBFT_WRITE_TEST_EVIDENCE_DIR")
 	if outDir == "" {
-		t.Logf("%s not persisted; set EVOLVBFT_WRITE_TEST_EVIDENCE_DIR for an explicit non-tracked output", filename)
+		t.Logf("Set EVOLVBFT_WRITE_TEST_EVIDENCE_DIR to save %s.", filename)
 		return
 	}
 	if err := os.MkdirAll(outDir, 0o755); err != nil {
@@ -42,7 +46,24 @@ func writeBenchmarkTestOutput(t *testing.T, filename string, body []byte) {
 	if err := os.WriteFile(outPath, body, 0o644); err != nil {
 		t.Fatalf("write explicit benchmark output: %v", err)
 	}
-	t.Logf("Wrote non-claim-eligible local output: %s", outPath)
+	t.Logf("Wrote local benchmark output: %s", outPath)
+}
+
+func completedRoundRate(completed int, elapsedMs float64) float64 {
+	if elapsedMs <= 0 {
+		return 0
+	}
+	return 1000 * float64(completed) / elapsedMs
+}
+
+func TestCompletedRoundRate(t *testing.T) {
+	// Only two of four 25 ms attempts reached the signature threshold.
+	if got := completedRoundRate(2, 4*25); got != 20 {
+		t.Fatalf("completed rounds per second = %g, want 20", got)
+	}
+	if completedRoundRate(0, 100) != 0 || completedRoundRate(1, 0) != 0 {
+		t.Fatal("an empty sample must yield zero")
+	}
 }
 
 func TestConsensusBenchmark(t *testing.T) {
@@ -68,7 +89,7 @@ func TestConsensusBenchmark(t *testing.T) {
 			t.Run(name, func(t *testing.T) {
 				result := runProtocolBenchmark(t, n, delay, numRounds, txPerBatch)
 				results = append(results, result)
-				t.Logf("  => %.1f rounds/s | %.1f ktx/s | p50=%.2fms p95=%.2fms",
+				t.Logf("  => %.1f rounds/s | %.1f batch-equivalent ktx/s | p50=%.2fms p95=%.2fms",
 					result.RoundsPerSecond, result.ThroughputTxPerS/1000,
 					result.LatencyP50Ms, result.LatencyP95Ms)
 			})
@@ -77,7 +98,7 @@ func TestConsensusBenchmark(t *testing.T) {
 
 	const vrfOverheadMs = 0.5
 
-	t.Logf("\n=== CONSENSUS THROUGHPUT BENCHMARK RESULTS ===")
+	t.Logf("\n=== In-process vote processing (batch-equivalent rates) ===")
 	t.Logf("%-6s | %-6s | %-10s | %-10s | %-10s | %-10s",
 		"Nodes", "Delay", "Rounds/s", "ktx/s", "p50(ms)", "p95(ms)")
 	t.Logf("-------|--------|------------|------------|------------|------------")
@@ -95,25 +116,30 @@ func TestConsensusBenchmark(t *testing.T) {
 	}
 	if base25 != nil {
 		extraLat := base25.LatencyP50Ms + vrfOverheadMs
-		extraRPS := 1000.0 / extraLat
+		extraDurationMs := base25.DurationMs + vrfOverheadMs*float64(numRounds)
+		extraRPS := completedRoundRate(base25.RoundsCompleted, extraDurationMs)
 		extraTPS := extraRPS * float64(txPerBatch)
 		extrap := consensusBenchResult{
-			ClusterSize: 1000, NetworkDelayMs: 20.0,
+			EvidenceClass:    "projected",
+			MeasurementScope: "Extrapolation from 25 local keys with 0.5 ms added per attempted round.",
+			ClusterSize:      1000, NetworkDelayMs: 20.0,
 			RoundsCompleted: base25.RoundsCompleted,
-			DurationMs:      base25.DurationMs + vrfOverheadMs*float64(numRounds),
+			DurationMs:      extraDurationMs,
 			RoundsPerSecond: extraRPS, ThroughputTxPerS: extraTPS,
 			LatencyP50Ms: extraLat, LatencyP95Ms: base25.LatencyP95Ms + vrfOverheadMs,
 			BatchSize: txPerBatch, Source: "extrapolated_from_n25_vrf_k25",
 		}
 		results = append(results, extrap)
-		t.Logf("\n=== Extrapolation: n=1000 (VRF k=25) ===")
+		t.Logf("\n=== Extrapolation: n=1000 (assumed committee of 25) ===")
 		t.Logf("Single instance: %.1f ktx/s, latency p50=%.2fms", extrap.ThroughputTxPerS/1000, extrap.LatencyP50Ms)
 
 		mInstances := 10
 		pipelinedTPS := extrap.ThroughputTxPerS * float64(mInstances)
 		t.Logf("With m=%d pipelined instances: %.1f ktx/s", mInstances, pipelinedTPS/1000)
 		results = append(results, consensusBenchResult{
-			ClusterSize: 1000, NetworkDelayMs: 20.0,
+			EvidenceClass:    "projected",
+			MeasurementScope: "Extrapolation from 25 local keys with 0.5 ms added per attempted round.",
+			ClusterSize:      1000, NetworkDelayMs: 20.0,
 			RoundsCompleted:  base25.RoundsCompleted * mInstances,
 			DurationMs:       extrap.DurationMs,
 			RoundsPerSecond:  extraRPS * float64(mInstances),
@@ -183,7 +209,7 @@ func runProtocolBenchmark(t *testing.T, n int, delay time.Duration, numRounds, b
 			time.Sleep(delay)
 		}
 
-		// Phase 4: Replicas validate + sign votes (parallel)
+		// Phase 4: Replicas decode proposals and sign votes in parallel
 		type voteResult struct {
 			voterID   uint64
 			signature types.Signature
@@ -222,7 +248,7 @@ func runProtocolBenchmark(t *testing.T, n int, delay time.Duration, numRounds, b
 			time.Sleep(delay)
 		}
 
-		// Phase 6: Leader verifies signatures + aggregates QC
+		// Phase 6: Leader checks the required follower signatures
 		if int(atomic.LoadInt64(&voteCount)) >= quorum-1 {
 			qc := types.NewQuorumCertificate(block.Parent, block.View, 1, types.PhaseCommit)
 			collected := 0
@@ -256,12 +282,15 @@ func runProtocolBenchmark(t *testing.T, n int, delay time.Duration, numRounds, b
 	p50 := benchPctile(roundLatencies, 0.50)
 	p95 := benchPctile(roundLatencies, 0.95)
 	totalMs := benchSumF64(roundLatencies)
-	rps := float64(numRounds) / (totalMs / 1000.0)
+	completed := int(atomic.LoadInt64(&commits))
+	rps := completedRoundRate(completed, totalMs)
 
 	return consensusBenchResult{
+		EvidenceClass:    "in_process",
+		MeasurementScope: "Vote processing with injected delays. Rate equals completed rounds times batch size per second.",
 		ClusterSize:      n,
 		NetworkDelayMs:   float64(delay.Milliseconds()),
-		RoundsCompleted:  int(atomic.LoadInt64(&commits)),
+		RoundsCompleted:  completed,
 		DurationMs:       totalMs,
 		RoundsPerSecond:  rps,
 		ThroughputTxPerS: rps * float64(batchSize),
@@ -272,21 +301,18 @@ func runProtocolBenchmark(t *testing.T, n int, delay time.Duration, numRounds, b
 	}
 }
 
-// TestConsensusBenchmarkVRF1000 validates the 1000-node consensus protocol at
-// full scale with real Ed25519 cryptography. All 1000 validators generate
-// keypairs, proposals are serialized/deserialized, and a VRF-selected committee
-// of k=25 nodes signs and verifies votes — matching the deployed EC2 configuration
-// (100 VMs × 10 replicas, m=10 lanes, NetEm 80ms RTT).
-// This test confirms the crypto pipeline handles 1000-node scale; the EC2
-// deployment (deploy/aws/) adds real network I/O and WAN conditions.
+// TestConsensusBenchmarkVRF1000 times proposal encoding and vote processing
+// with 1,000 local keys. A deterministic rotation selects 25 signers per
+// round. Two sleeps model message delays. The batch-equivalent rate counts
+// rounds that reach the signature threshold, without application execution.
 func TestConsensusBenchmarkVRF1000(t *testing.T) {
 	if testing.Short() {
-		t.Skip("skipping 1000-node VRF benchmark in short mode")
+		t.Skip("skipping in-process committee benchmark in short mode")
 	}
 
 	const (
 		n            = 1000
-		k            = 25 // VRF committee size
+		k            = 25 // number of signers
 		batchKB      = 512
 		payloadBytes = 64
 		txPerBatch   = (batchKB * 1024) / payloadBytes
@@ -294,7 +320,7 @@ func TestConsensusBenchmarkVRF1000(t *testing.T) {
 		delayMs      = 20
 	)
 
-	t.Logf("=== VRF Committee Benchmark: n=%d, k=%d, delay=%dms ===", n, k, delayMs)
+	t.Logf("=== In-process rotating committee: n=%d, k=%d, delay=%dms ===", n, k, delayMs)
 
 	// Generate all 1000 keypairs
 	keypairs := make([]*octcrypto.Keypair, n)
@@ -307,7 +333,7 @@ func TestConsensusBenchmarkVRF1000(t *testing.T) {
 		}
 	}
 
-	// VRF committee quorum: 2/3 of k + 1
+	// Committee signature threshold: 2/3 of k + 1
 	committeeQuorum := k*2/3 + 1
 
 	batchData := make([]byte, txPerBatch*payloadBytes)
@@ -323,7 +349,7 @@ func TestConsensusBenchmarkVRF1000(t *testing.T) {
 		roundStart := time.Now()
 		leaderIdx := round % n
 
-		// Phase 1: Leader builds block (same as production)
+		// Phase 1: Leader prepares a block with a fixed payload
 		block := &types.Block{
 			Height:   uint64(round + 1),
 			View:     uint64(round + 1),
@@ -346,14 +372,12 @@ func TestConsensusBenchmarkVRF1000(t *testing.T) {
 			t.Fatalf("round %d: encode: %v", round, err)
 		}
 
-		// Phase 3: Broadcast delay (simulates GossipSub propagation to 1000 nodes)
+		// Phase 3: Inject a fixed broadcast delay
 		if delay > 0 {
 			time.Sleep(delay)
 		}
 
-		// Phase 4: VRF committee selection — deterministic from round seed
-		// In production this uses the beacon; here we use a deterministic selection
-		// that rotates committee membership across rounds.
+		// Rotate distinct signers deterministically and exclude the leader.
 		committee := make([]int, 0, k)
 		for i := 0; i < n && len(committee) < k; i++ {
 			candidateIdx := (round*37 + i*13) % n // deterministic pseudo-random
@@ -373,7 +397,7 @@ func TestConsensusBenchmarkVRF1000(t *testing.T) {
 			}
 		}
 
-		// Phase 5: Committee members validate + sign votes (parallel)
+		// Phase 5: Committee members decode proposals and sign votes in parallel
 		type voteResult struct {
 			voterID   uint64
 			signature types.Signature
@@ -409,7 +433,7 @@ func TestConsensusBenchmarkVRF1000(t *testing.T) {
 			time.Sleep(delay)
 		}
 
-		// Phase 7: Leader verifies committee votes + forms QC
+		// Phase 7: Leader checks the committee signature threshold
 		if int(atomic.LoadInt64(&voteCount)) >= committeeQuorum {
 			qc := types.NewQuorumCertificate(block.Parent, block.View, 1, types.PhaseCommit)
 			collected := 0
@@ -440,34 +464,37 @@ func TestConsensusBenchmarkVRF1000(t *testing.T) {
 	p50 := benchPctile(roundLatencies, 0.50)
 	p95 := benchPctile(roundLatencies, 0.95)
 	totalMs := benchSumF64(roundLatencies)
-	rps := float64(numRounds) / (totalMs / 1000.0)
+	completed := int(atomic.LoadInt64(&commits))
+	rps := completedRoundRate(completed, totalMs)
 	tps := rps * float64(txPerBatch)
 
 	result := consensusBenchResult{
+		EvidenceClass:    "in_process",
+		MeasurementScope: "Vote processing with injected delays. Rate equals completed rounds times batch size per second.",
 		ClusterSize:      n,
 		NetworkDelayMs:   float64(delayMs),
-		RoundsCompleted:  int(atomic.LoadInt64(&commits)),
+		RoundsCompleted:  completed,
 		DurationMs:       totalMs,
 		RoundsPerSecond:  rps,
 		ThroughputTxPerS: tps,
 		LatencyP50Ms:     p50,
 		LatencyP95Ms:     p95,
 		BatchSize:        txPerBatch,
-		Source:           "measured_in_process_vrf_k25",
+		Source:           "in_process_deterministic_committee_k25",
 	}
 
-	t.Logf("n=%d (VRF k=%d): %.1f rounds/s | %.1f ktx/s | p50=%.2fms p95=%.2fms | commits=%d/%d",
+	t.Logf("n=%d (rotating committee k=%d): %.1f rounds/s | %.1f batch-equivalent ktx/s | p50=%.2fms p95=%.2fms | completed=%d/%d",
 		n, k, rps, tps/1000, p50, p95, result.RoundsCompleted, numRounds)
 
-	// Assert paper claims
+	// Local regression thresholds for this fixed workload.
 	if tps < 100000 {
-		t.Errorf("Throughput %.1f tx/s < 100k tx/s (paper claim)", tps)
+		t.Errorf("Throughput %.1f tx/s < 100k tx/s (in-process regression threshold)", tps)
 	}
 	if p50 > 100 {
-		t.Errorf("Latency p50 %.2fms > 100ms (paper claim)", p50)
+		t.Errorf("Latency p50 %.2fms > 100ms (in-process regression threshold)", p50)
 	}
 	if result.RoundsCompleted < numRounds {
-		t.Errorf("Only %d/%d rounds committed", result.RoundsCompleted, numRounds)
+		t.Errorf("Only %d/%d rounds reached the signature threshold", result.RoundsCompleted, numRounds)
 	}
 
 	body, _ := json.MarshalIndent(result, "", "  ")

@@ -33,7 +33,7 @@ type leaderRecord struct {
 	timeouts  uint64
 	nilBlocks uint64
 
-	// Sliding window event ring buffers for trust features (Eq. 5: d/W, e/W, v/W).
+	// Sliding window event ring buffers for trust features (d/W, e/W, v/W).
 	// Each ring stores per-epoch event counts bounded to window W.
 	eventWindow    []eventSample // ring buffer of size W
 	eventWindowIdx int
@@ -78,7 +78,7 @@ type ReputationConfig struct {
 	MaxConsecutiveTimeouts uint64
 	// DecayInterval: successes older than this are worth less (0 = no decay)
 	DecayInterval time.Duration
-	// LatencyWindowSize: ring buffer size for latency samples (Eq. 5: τ̄ and σ_τ)
+	// LatencyWindowSize: ring buffer size for latency samples (τ̄ and σ_τ)
 	LatencyWindowSize int
 }
 
@@ -308,7 +308,7 @@ func (lr *LeaderReputation) GetAllStats() []LeaderReputationStats {
 			failRate = float64(r.timeouts+r.nilBlocks) / float64(t)
 		}
 
-		// Compute latency stats (Eq. 5: τ̄ and σ_τ)
+		// Compute latency stats (τ̄ and σ_τ)
 		var avgLat, stdLat float64
 		n := lr.latencyCount(r)
 		if n > 0 {
@@ -348,12 +348,12 @@ type LeaderReputationStats struct {
 	Successes           uint64  `json:"successes"`
 	Timeouts            uint64  `json:"timeouts"`
 	NilBlocks           uint64  `json:"nil_blocks"`
-	Equivocations       uint64  `json:"equivocations"`     // Eq. 5: e (equivocation events)
-	ViewChangeInits     uint64  `json:"view_change_inits"` // Eq. 5: v (view-change initiations)
+	Equivocations       uint64  `json:"equivocations"`     // e (equivocation events)
+	ViewChangeInits     uint64  `json:"view_change_inits"` // v (view-change initiations)
 	ConsecutiveTimeouts uint64  `json:"consecutive_timeouts"`
 	FailureRate         float64 `json:"failure_rate"`
-	AvgLatencyMs        float64 `json:"avg_latency_ms"` // Eq. 5: τ̄ (mean latency)
-	StdLatencyMs        float64 `json:"std_latency_ms"` // Eq. 5: σ_τ (latency std dev)
+	AvgLatencyMs        float64 `json:"avg_latency_ms"` // τ̄ (mean latency)
+	StdLatencyMs        float64 `json:"std_latency_ms"` // σ_τ (latency std dev)
 	IsStraggler         bool    `json:"is_straggler"`
 	IsCrashed           bool    `json:"is_crashed"`
 }
@@ -374,7 +374,7 @@ func (lr *LeaderReputation) getOrCreate(leaderID uint64) *leaderRecord {
 	return r
 }
 
-// RecordEquivocation records a detected equivocation event for this node (e_t^k in Eq. 5).
+// RecordEquivocation records a detected equivocation event for this node.
 func (lr *LeaderReputation) RecordEquivocation(nodeID uint64) {
 	lr.mu.Lock()
 	defer lr.mu.Unlock()
@@ -382,7 +382,7 @@ func (lr *LeaderReputation) RecordEquivocation(nodeID uint64) {
 	r.equivocations++
 }
 
-// RecordViewChangeInit records that this node initiated a view-change (v_t^k in Eq. 5).
+// RecordViewChangeInit records that this node initiated a view-change.
 func (lr *LeaderReputation) RecordViewChangeInit(nodeID uint64) {
 	lr.mu.Lock()
 	defer lr.mu.Unlock()
@@ -392,8 +392,7 @@ func (lr *LeaderReputation) RecordViewChangeInit(nodeID uint64) {
 
 // RecordEventEpoch snapshots the current epoch's event counts into the sliding window
 // and resets per-epoch accumulators. Call once per consensus epoch per node.
-// This ensures TrustFeatureVector computes d/W, e/W, v/W over the last W epochs
-// as specified by the paper (Eq. 5).
+// TrustFeatureVector uses the most recent W epochs for event rates.
 func (lr *LeaderReputation) RecordEventEpoch(nodeID uint64) {
 	lr.mu.Lock()
 	defer lr.mu.Unlock()
@@ -425,7 +424,7 @@ func (lr *LeaderReputation) windowEventSums(r *leaderRecord) (d, e, v uint64) {
 	return
 }
 
-// RecordLatency records a commit latency sample in milliseconds (for τ̄ and σ_τ in Eq. 5).
+// RecordLatency records a commit latency sample in milliseconds.
 func (lr *LeaderReputation) RecordLatency(leaderID uint64, latencyMs float64) {
 	lr.mu.Lock()
 	defer lr.mu.Unlock()
@@ -446,13 +445,7 @@ func (lr *LeaderReputation) RecordLatency(leaderID uint64, latencyMs float64) {
 	}
 }
 
-// TrustFeatureVector computes the paper's Eq. 5 trust feature vector for a node:
-//
-//	x_t^k = (d_t^k/W, e_t^k/W, v_t^k/W, τ̄_t^k, σ_τ,t^k)
-//
-// where W is the window size, d=timeouts, e=equivocations, v=view-change initiations,
-// τ̄=mean latency, σ_τ=latency standard deviation.
-// All values are bounded in [0,1]^5 as required by the paper.
+// TrustFeatures contains three event rates and two normalized latency statistics.
 type TrustFeatures struct {
 	TimeoutRate      float64 `json:"timeout_rate"`      // d_t^k / W
 	EquivocationRate float64 `json:"equivocation_rate"` // e_t^k / W
@@ -461,7 +454,7 @@ type TrustFeatures struct {
 	StdLatency       float64 `json:"std_latency"`       // σ_τ,t^k (normalized)
 }
 
-// TrustFeatureVector computes the 5-dimensional trust feature vector (Eq. 5) for nodeID.
+// TrustFeatureVector computes the 5-dimensional trust feature vector for nodeID.
 // Returns the features and true if enough samples exist, or zero features and false otherwise.
 func (lr *LeaderReputation) TrustFeatureVector(nodeID uint64) (TrustFeatures, bool) {
 	lr.mu.RLock()
@@ -477,7 +470,7 @@ func (lr *LeaderReputation) TrustFeatureVector(nodeID uint64) (TrustFeatures, bo
 		return TrustFeatures{}, false
 	}
 
-	// Use sliding window W for event-rate features (Eq. 5: d/W, e/W, v/W)
+	// Use sliding window W for event-rate features (d/W, e/W, v/W)
 	w := float64(lr.config.LatencyWindowSize)
 	if w <= 0 {
 		w = 64

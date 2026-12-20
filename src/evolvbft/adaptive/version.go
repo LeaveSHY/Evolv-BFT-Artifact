@@ -1,24 +1,8 @@
 package adaptive
 
-// ═══════════════════════════════════════════════════════════════════════════════
-// Versioned Adaptive Configuration with Reversible Rollback (§III-D, §IV App. B)
-//
-// The adaptive layer commits configuration changes as a versioned, append-only
-// chain anchored in the Global Beacon Chain (GBC). Each committed version records
-// the safety margin Phi_t (Definition 3) observed at commit time. When an applied
-// version later regresses safety or liveness, the layer reverts to the nearest
-// COMMITTED ancestor whose margin still meets the threshold delta_s.
-//
-// This adds a third defense gate on top of the existing two:
-//   Gate 1 (EVALUATE/GUARDRAIL): SafetyFilter masks unsafe actions pre-commit.
-//   Gate 2 (COMMIT): the configured GBC committee quorum (n-f attestations;
-//                    2f+1 only at n=3f+1, G4) durably logs the change.
-//   Gate 3 (ROLLBACK): objective triggers revert to a proven-safe ancestor.
-//
-// Rollback is NOT a new trust source. It reduces to the existing invariant
-// Phi >= delta_s plus quorum intersection. Every reachable effective config is a
-// COMMITTED version that satisfied the safety filter when it was logged.
-// ═══════════════════════════════════════════════════════════════════════════════
+// Each committed version records a configuration and its validator margin.
+// Rollback selects a committed ancestor that meets the required margin
+// and records a new entry without changing the earlier history.
 
 // VersionStatus labels the lifecycle state of a configuration version.
 type VersionStatus string
@@ -196,7 +180,7 @@ func (vc *VersionChain) AppendRollback(target ConfigVersion, gbcHeight int) Conf
 // ObservedSafety carries the runtime signals that the rollback decision reads.
 // All fields are objective and on-chain verifiable from GBC-logged metadata.
 type ObservedSafety struct {
-	// Phi is the current joint safety invariant value (ComputePhi, Definition 3).
+	// Phi is the minimum validator surplus returned by ComputePhi.
 	Phi int
 	// ViewStalled is true when a view stall beyond 2*Delta is observed (liveness).
 	ViewStalled bool

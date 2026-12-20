@@ -8,8 +8,8 @@ const (
 	EntryCheckpoint        EntryType = "checkpoint"
 	EntryPolicyUpdate      EntryType = "policy_update"
 	EntryMembership        EntryType = "membership"
-	EntryTrust             EntryType = "trust"          // cross-instance trust reports (Limitation i defense)
-	EntryConfigVersion     EntryType = "config_version" // versioned adaptive config with reversible rollback (§III-D)
+	EntryTrust             EntryType = "trust"          // cross-instance trust reports
+	EntryConfigVersion     EntryType = "config_version" // versioned adaptive config with reversible rollback
 	EntryCommitteeRotation EntryType = "committee_rotation"
 	EntryMigrationV3       EntryType = "migration_evidence_v3"
 )

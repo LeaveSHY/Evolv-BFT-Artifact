@@ -5,8 +5,7 @@ import (
 	"sync"
 )
 
-// BayesianEstimator implements the paper-grade trust estimation model
-// (§III-D, Eq. 5–6): a 5-feature sliding-window with sigmoid classifier.
+// BayesianEstimator applies a sigmoid classifier to five windowed features.
 //
 // For each agent R_k, the estimator maintains a window of W EpochEvents and
 // computes the feature vector x_t^k = (d/W, e/W, v/W, τ̄, σ_τ), then outputs
@@ -17,7 +16,7 @@ type BayesianEstimator struct {
 	history map[uint64][]EpochEvent // nodeID → sliding window
 }
 
-// NewBayesianEstimator creates a paper-grade trust estimator.
+// NewBayesianEstimator creates a sliding-window trust estimator.
 func NewBayesianEstimator(config BayesianConfig) *BayesianEstimator {
 	if config.WindowSize <= 0 {
 		config.WindowSize = 8
@@ -51,7 +50,7 @@ func (be *BayesianEstimator) ObserveEpoch(nodeID uint64, event EpochEvent) {
 	be.history[nodeID] = h
 }
 
-// Features computes the 5-dimensional feature vector (Eq. 5) from the
+// Features computes the 5-dimensional feature vector from the
 // agent's sliding window. Returns false if insufficient samples.
 func (be *BayesianEstimator) Features(nodeID uint64) (FeatureVector, bool) {
 	be.mu.RLock()
@@ -82,7 +81,7 @@ func (be *BayesianEstimator) Features(nodeID uint64) (FeatureVector, bool) {
 	}
 	stdLat := math.Sqrt(variance)
 
-	// Normalize latency features to [0,1] as per paper: "feature space bounded in [0,1]^5"
+	// Normalize latency features to [0,1].
 	maxLat := be.config.MaxLatencyMs
 	normMean := math.Min(1.0, meanLat/maxLat)
 	normStd := math.Min(1.0, stdLat/maxLat)
@@ -96,7 +95,7 @@ func (be *BayesianEstimator) Features(nodeID uint64) (FeatureVector, bool) {
 	}, true
 }
 
-// FaultProbability computes f̂_t^k = σ(w^T x + b) per Eq. 6.
+// FaultProbability applies a sigmoid to the weighted feature vector plus bias.
 // Returns the probability and false if insufficient samples.
 func (be *BayesianEstimator) FaultProbability(nodeID uint64) (float64, bool) {
 	fv, ok := be.Features(nodeID)
@@ -149,13 +148,9 @@ func (be *BayesianEstimator) AllNodes() []uint64 {
 	return nodes
 }
 
-// DetectionBound returns the theoretical FNR upper bound from
-// Theorem bounded-detection (Eq. kappa-det): FNR ≤ exp(-2Wη²),
-// where η is the metadata-separation margin (distance from the threshold
-// to either the honest baseline rate ρ₀ or the misbehavior rate ρ_min).
-// The margin η satisfies: ρ₀ + η ≤ θ_high ≤ ρ_min - η.
-// For backward compatibility, if called with (W, ρ) directly, we compute
-// η = ρ/2 assuming a symmetric threshold placement (θ = ρ/2).
+// DetectionBound evaluates the exponential tail expression for a symmetric
+// threshold halfway between zero and the specified misbehavior rate.
+// The calculation assumes a separation margin of half that rate.
 func DetectionBound(windowSize int, misbehaviorRate float64) float64 {
 	return DetectionBoundMargin(windowSize, misbehaviorRate/2.0)
 }

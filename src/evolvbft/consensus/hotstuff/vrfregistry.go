@@ -19,10 +19,10 @@ type VRFRegistration struct {
 	VRFPubKeyRaw []byte `json:"vrf_pub_key"` // kyber.Point serialized bytes
 }
 
-// vrfSuite 用于 VRF 公钥的序列化/反序列化
+// vrfSuite encodes and decodes VRF public keys.
 var vrfSuite = suites.MustFind("Ed25519")
 
-// EncodeVRFRegistration 编码 VRF 注册消息
+// EncodeVRFRegistration encodes a validator’s VRF registration.
 func EncodeVRFRegistration(validatorID uint64, pubKey kyber.Point) ([]byte, error) {
 	raw, err := pubKey.MarshalBinary()
 	if err != nil {
@@ -35,7 +35,7 @@ func EncodeVRFRegistration(validatorID uint64, pubKey kyber.Point) ([]byte, erro
 	return json.Marshal(reg)
 }
 
-// DecodeVRFRegistration 解码 VRF 注册消息，返回 validator ID 和 VRF 公钥
+// DecodeVRFRegistration returns the validator ID and VRF public key.
 func DecodeVRFRegistration(data []byte) (uint64, kyber.Point, error) {
 	var reg VRFRegistration
 	if err := json.Unmarshal(data, &reg); err != nil {

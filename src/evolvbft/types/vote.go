@@ -21,7 +21,7 @@ type Vote struct {
 	Author            PublicKey
 	Signature         Signature
 
-	// Phase 5: VRF Proof for Committee Eligibility
+	// VRF proof of committee eligibility
 	VRFProof []byte
 }
 

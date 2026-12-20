@@ -7,8 +7,7 @@ import (
 
 // TrustReport is a cross-instance trust snapshot published to GBC (EntryTrust).
 // Each instance primary publishes its local fault probabilities at epoch boundaries.
-// The paper's Limitation (i) defense: instances share trust so attack migration
-// is detected by the receiving instance before the Byzantine node participates.
+// These reports let other instances consult prior observations after migration.
 type TrustReport struct {
 	InstanceID uint64             `json:"instance_id"`
 	Epoch      uint64             `json:"epoch"`
@@ -16,10 +15,9 @@ type TrustReport struct {
 }
 
 // Aggregator fuses TrustReports from multiple instances into a global view.
-// Implements the paper's cross-instance trust sharing: when a node migrates from
-// instance A to instance B, B queries the aggregator for A's trust assessment.
+// An instance can query the aggregate when a node moves between instances.
 //
-// Fusion policy (Eq. trust-fusion):
+// Fusion rule for a node with reports from several instances.
 //
 //	f_global(node) = max(f_local(node), max over all instances { f_instance(node) })
 //

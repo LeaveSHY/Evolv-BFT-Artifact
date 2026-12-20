@@ -13,13 +13,8 @@ import (
 	"go.dedis.ch/kyber/v3"
 )
 
-// BLSBeacon extends the random beacon with real BLS aggregate signatures.
-// It collects per-validator BLS signature shares on QC messages and produces
-// a verifiable aggregate signature that serves as the beacon seed input.
-//
-// This replaces the SHA256 concat approach in engine.aggregateSignatures()
-// with cryptographically sound BLS aggregation, matching the paper's
-// "aggregated quorum certificate signatures" description.
+// BLSBeacon combines validator signature shares on certificate messages.
+// The aggregate signature supplies the input to the beacon seed.
 type BLSBeacon struct {
 	mu   sync.RWMutex
 	bls  *crypto.BLSFull

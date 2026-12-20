@@ -10,15 +10,8 @@ import (
 	"time"
 )
 
-// ConsensusSimulator models multi-instance pipelined BFT throughput and latency
-// at various replica counts, producing data for RQ1 (§6.1, Figures 3-6).
-//
-// The model captures:
-//   - Pipelined 4-phase BFT with concurrent instances
-//   - Network delay (WAN/LAN) modeled per hop
-//   - Message complexity: O(n²) per round in standard BFT
-//   - Multi-instance throughput scaling: m instances × per-instance throughput
-//   - Reconfiguration overhead during membership changes
+// The scaling and reconfiguration simulations use latency formulas for each
+// system. The baseline names identify models, not running protocol binaries.
 
 // NetworkProfile models WAN or LAN network characteristics.
 type NetworkProfile struct {
@@ -69,13 +62,15 @@ func DefaultConsensusConfig() ConsensusConfig {
 	}
 }
 
-// BenchmarkResult holds throughput/latency measurements for one configuration.
+// BenchmarkResult holds simulated throughput and latency for one configuration.
 type BenchmarkResult struct {
+	EvidenceClass  string          `json:"evidence_class"`
 	Config         ConsensusConfig `json:"config"`
 	System         string          `json:"system"`          // "evolvbft", "single-bft", "bullshark"
 	ThroughputKtxs float64         `json:"throughput_ktxs"` // thousands of tx/s
 	LatencyMs      float64         `json:"latency_ms"`
 	LatencyP50Ms   float64         `json:"latency_p50_ms"`
+	LatencyP95Ms   float64         `json:"latency_p95_ms"`
 	LatencyP99Ms   float64         `json:"latency_p99_ms"`
 	TotalTxs       int64           `json:"total_txs"`
 	TotalTimeMs    float64         `json:"total_time_ms"`
@@ -147,19 +142,10 @@ func RunConsensusBenchmark(cfg ConsensusConfig, system string) BenchmarkResult {
 		}
 
 	case "bullshark":
-		// DAG-based BFT (higher throughput from multi-proposer DAG structure).
-		// In Bullshark, all validators contribute blocks per wave, yielding a
-		// throughput factor that grows sub-linearly with n (more proposers)
-		// but plateaus due to bandwidth limits and DAG construction overhead.
-		//
-		// Calibration source: Narwhal/Bullshark (Spiegelman et al., CCS 2022),
-		// Figure 7 — 4-region WAN, 50 validators → ~130 ktx/s.
-		// The formula 1.3 + 1.36*log10(n/100) is fitted to match:
-		//   n=50 → dagFactor≈0.89 → ~70 ktx/s (our batch size baseline)
-		//   n=100 → dagFactor≈1.30 → ~106 ktx/s
-		//   n=500 → dagFactor≈2.25 → ~184 ktx/s
-		// Sensitivity: ±20% on dagFactor coefficient changes final throughput
-		// proportionally (±20%), which is within the variance of WAN benchmarks.
+		// Calibration reference: Spiegelman et al., Bullshark, Section 9.1
+		// (https://arxiv.org/pdf/2201.05677#page=10), report about 130 ktx/s
+		// for 50 parties across five regions with 512-byte transactions.
+		// The fitted multiplier below is specific to this simulation.
 		dagFactor := 1.3 + 1.36*math.Log10(float64(cfg.NumReplicas)/100.0)
 		if dagFactor < 1.0 {
 			dagFactor = 1.0
@@ -172,7 +158,7 @@ func RunConsensusBenchmark(cfg ConsensusConfig, system string) BenchmarkResult {
 		}
 
 	case "ladon":
-		// Ladon: multi-leader BFT (competitive throughput, higher latency)
+		// Ladon model with parallel proposers and a coordination delay.
 		for round := 0; round < cfg.NumRounds; round++ {
 			latency := simulateLadonRound(cfg, rng, cfg.NumReplicas)
 			totalTxs += int64(txsPerBatch * cfg.NumInstances / 2) // partial multi-leader
@@ -194,11 +180,13 @@ func RunConsensusBenchmark(cfg ConsensusConfig, system string) BenchmarkResult {
 	p99 := percentile(latencies, 0.99)
 
 	return BenchmarkResult{
+		EvidenceClass:  "simulation",
 		Config:         cfg,
 		System:         system,
 		ThroughputKtxs: throughputKtxs,
 		LatencyMs:      avgLatency,
 		LatencyP50Ms:   p50,
+		LatencyP95Ms:   percentile(latencies, 0.95),
 		LatencyP99Ms:   p99,
 		TotalTxs:       totalTxs,
 		TotalTimeMs:    elapsedMs,
@@ -279,7 +267,7 @@ func RunScalingSuite(network NetworkProfile, replicaCounts []int, numInstances i
 
 			result := RunConsensusBenchmark(cfg, sys)
 			results = append(results, result)
-			fmt.Printf("  %s n=%d: %.1f ktx/s, %.1f ms (p50=%.1f, p99=%.1f)\n",
+			fmt.Printf("  Simulation: %s n=%d: %.1f ktx/s, %.1f ms (p50=%.1f, p99=%.1f)\n",
 				sys, n, result.ThroughputKtxs, result.LatencyMs, result.LatencyP50Ms, result.LatencyP99Ms)
 		}
 	}
@@ -287,7 +275,7 @@ func RunScalingSuite(network NetworkProfile, replicaCounts []int, numInstances i
 	return results
 }
 
-// RunReconfigBenchmark measures throughput during dynamic reconfiguration.
+// RunReconfigBenchmark models throughput during dynamic reconfiguration.
 func RunReconfigBenchmark(network NetworkProfile, batchSizes []int, numRounds int) []ReconfigResult {
 	var results []ReconfigResult
 
@@ -334,6 +322,7 @@ func RunReconfigBenchmark(network NetworkProfile, batchSizes []int, numRounds in
 			}
 
 			results = append(results, ReconfigResult{
+				EvidenceClass:  "simulation",
 				System:         sys,
 				BatchSize:      batchSize,
 				MeanThroughput: mean(throughputs),
@@ -349,6 +338,7 @@ func RunReconfigBenchmark(network NetworkProfile, batchSizes []int, numRounds in
 
 // ReconfigResult holds reconfiguration benchmark results.
 type ReconfigResult struct {
+	EvidenceClass  string  `json:"evidence_class"`
 	System         string  `json:"system"`
 	BatchSize      int     `json:"batch_size"`
 	MeanThroughput float64 `json:"mean_throughput_ktxs"`

@@ -11,7 +11,7 @@ import (
 	"evolvbft/internal/durable"
 )
 
-// OriginalMigrationControlRulesV3 checks the sequential paper phases using
+// OriginalMigrationControlRulesV3 checks the migration phases in order using
 // the actual local committed prefix. No caller supplies an authorization flag.
 type OriginalMigrationControlRulesV3 struct{ origin reconfig.MigrationOriginV3 }
 

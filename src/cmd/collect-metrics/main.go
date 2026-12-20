@@ -2,7 +2,7 @@
 // Licensed under Apache License 2.0
 
 // collect-metrics polls /metrics from multiple Evolv-BFT nodes and produces
-// aggregated benchmark results suitable for paper figures.
+// aggregated metrics from the sampled nodes.
 //
 // Usage:
 //

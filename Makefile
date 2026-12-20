@@ -72,12 +72,13 @@ lint: vet
 	@echo "Linting..."
 
 proto:
-	@echo "Generating protobuf code..."
-	@cd proto && protoc --go_out=../src *.proto
+	@echo "Generating Go message bindings in $(BUILD_DIR)/proto..."
+	@mkdir -p "$(BUILD_DIR)/proto"
+	@protoc -I $(SRC_DIR) --go_out="$(BUILD_DIR)/proto" --go_opt=paths=source_relative $(SRC_DIR)/evolvbft/adaptive/proto/sfac.proto $(SRC_DIR)/evolvbft/network/proto/consensus.proto
 
 benchmark:
-	@echo "Running benchmarks..."
-	@cd $(SRC_DIR) && go test -bench=. -benchmem ./...
+	@echo "Running Go microbenchmarks..."
+	@cd $(SRC_DIR) && go test -run "^$$" -bench=. -benchmem ./...
 
 help:
 	@echo "Available targets:"
@@ -96,5 +97,5 @@ help:
 	@echo "  fmt          - Format code"
 	@echo "  vet          - Run go vet"
 	@echo "  lint         - Lint code"
-	@echo "  proto        - Generate protobuf code"
-	@echo "  benchmark    - Run benchmarks"
+	@echo "  proto        - Generate message bindings in build/proto (requires protoc and protoc-gen-go)"
+	@echo "  benchmark    - Run Go microbenchmarks"

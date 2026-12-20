@@ -6,31 +6,9 @@ import (
 	"time"
 )
 
-// ═══════════════════════════════════════════════════════════════════════════════
-// Lyapunov Stability Monitor — adaptive/lyapunov.go
-//
-// Paper Mapping:
-//   - §IV Safety Invariant: "safety is preserved under all adaptations"
-//   - Theorem safety-preservation: V(s_{t+1}) ≤ V(s_t) after safety-filtered actions
-//
-// The Lyapunov function V(state) provides a runtime certificate that the
-// system is not degrading after each adaptation step. When V is non-increasing,
-// we have continuous assurance that:
-//   (1) BFT quorum margins are maintained (safety term)
-//   (2) Policy performance is converging (regret term)
-//
-// V(s) = w_safety · Σᵢ max(0, 3fᵢ+1+δ - nᵢ) + w_regret · R(T)/√T
-//
-// where:
-//   - fᵢ = estimated Byzantine count in instance i
-//   - nᵢ = validator count in instance i
-//   - δ = safety margin (DeltaS from SafetyFilter)
-//   - R(T)/√T = normalized cumulative regret from RegretTracker
-//
-// A violation (V increases) indicates the safety filter may need tightening
-// or the policy is exploring a suboptimal region. Violations are logged but
-// do not halt the system (the safety filter independently guarantees safety).
-// ═══════════════════════════════════════════════════════════════════════════════
+// The monitor combines validator shortfalls and a normalized reward gap.
+// It reports increases in the weighted sum for diagnostics. The safety filter
+// checks membership changes independently.
 
 // LyapunovConfig controls the stability monitor weights.
 type LyapunovConfig struct {

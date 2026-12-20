@@ -12,20 +12,8 @@ import (
 	"evolvbft/evolvbft/trust"
 )
 
-// Pipeline implements the closed-loop feedback described in §III-E:
-//
-//	Engine commit → GBC publish (EntryQC)
-//	                  ↓
-//	GBC commit callback → Trust estimator update
-//	                  ↓
-//	Trust scores → Controller/SFAC decision
-//	                  ↓
-//	Reconfig action → GBC publish (EntryMembership)
-//	                  ↓
-//	GBC commit → Engine apply reconfiguration
-//
-// This is the glue layer that turns the independent modules into
-// the full Evolv-BFT defense pipeline (Algorithm 3: Evolv-BFT).
+// Pipeline turns per-epoch events into trust scores and evaluates proposed
+// membership changes against the configured safety filter.
 type Pipeline struct {
 	mu sync.RWMutex
 
@@ -41,7 +29,7 @@ type Pipeline struct {
 	currentEpoch uint64
 	epochStats   map[uint64]*EpochStats
 
-	// Versioned adaptive config with reversible rollback (§III-D, App. B).
+	// Versioned adaptive config with reversible rollback.
 	// Lazily seeded from the instance set on first commit.
 	versionChain *adaptive.VersionChain
 
@@ -98,7 +86,7 @@ type EpochStats struct {
 	Epoch            uint64
 	CommitsReceived  int
 	TrustUpdates     int
-	ReconfigActions  int
+	ReconfigActions  int // proposed evictions after filtering, before publication
 	SafetyMasked     int
 	DetectionLatency float64
 	StartTime        time.Time
@@ -125,7 +113,7 @@ type ReconfigPayload struct {
 }
 
 // ConfigVersionPayload is the JSON payload for EntryConfigVersion entries.
-// It records one node in the append-only configuration chain (§III-D, App. B).
+// It records one node in the append-only configuration chain.
 type ConfigVersionPayload struct {
 	Epoch       uint64                 `json:"epoch"`
 	VersionID   uint64                 `json:"version_id"`
@@ -202,8 +190,7 @@ func (p *Pipeline) OnTrustUpdate(fn func(epoch uint64, scores map[uint64]float64
 	p.onTrustUpdate = fn
 }
 
-// ProcessEpoch runs one complete epoch of the Evolv-BFT defense pipeline
-// (Algorithm 3: Evolv-BFT). This is the main entry point for the closed loop.
+// ProcessEpoch evaluates one batch of observations and publishes updates.
 //
 // Steps:
 //  1. Collect consensus metrics from all instances (trust features)
@@ -242,14 +229,14 @@ func (p *Pipeline) ProcessEpoch(epoch uint64, agentMetrics map[uint64]trust.Epoc
 		}
 	}
 
-	// Step 4: Safety-filtered reconfiguration per instance (Algorithm 5)
+	// Step 4: Safety-filtered reconfiguration per instance
 	for i := range p.instances {
 		inst := &p.instances[i]
 		var evictions []uint64
 
 		for _, candidate := range candidates {
 			if containsAgent(inst.Agents, candidate) {
-				// Use SafetyFilter with δ_s margin (Algorithm 5 line 5)
+				// Use SafetyFilter with δ_s margin
 				state := adaptive.InstanceState{
 					InstanceID:           inst.InstanceID,
 					ValidatorCount:       inst.ValidatorCount,
@@ -350,7 +337,7 @@ func (p *Pipeline) ProcessEpoch(epoch uint64, agentMetrics map[uint64]trust.Epoc
 
 	// Step 4b: Record the post-reconfig effective config as a committed version.
 	// This anchors the configuration in the append-only version chain so a later
-	// safety or liveness regression can revert to a proven-safe ancestor (App. B).
+	// rollback can select an ancestor that meets the required margin.
 	// Commit-then-apply: append to the chain only after the GBC publish succeeds.
 	if stats.ReconfigActions > 0 {
 		p.ensureVersionChainLocked()
@@ -405,7 +392,7 @@ func (p *Pipeline) GetEpochStats(epoch uint64) (*EpochStats, bool) {
 
 // ensureVersionChainLocked lazily seeds the version chain from the current
 // instance set. The genesis records the live config and its safety margin Phi
-// (Assumption A2: the bootstrap config is safe). Caller holds p.mu.
+// for the initial membership. Caller holds p.mu.
 func (p *Pipeline) ensureVersionChainLocked() {
 	if p.versionChain != nil {
 		return
@@ -446,7 +433,7 @@ func (p *Pipeline) currentConfigParamsLocked() adaptive.ConfigParams {
 }
 
 // computePhiLocked evaluates the joint safety invariant Phi over the live
-// instance set and GBC (Definition 3, via adaptive.ComputePhi). Caller holds
+// instance set and GBC via adaptive.ComputePhi. Caller holds
 // p.mu. Production uses only the fault bound carried by the installed GBC
 // committee certificate. A count-derived estimate is retained solely for an
 // explicitly enabled local/simulation fallback and is never authority-bearing.
@@ -473,9 +460,9 @@ func (p *Pipeline) computePhiLocked() int {
 	return adaptive.ComputePhi(states, gbcMembers, gbcFaults)
 }
 
-// EvaluateAndRollback applies the third defense gate (§III-D, App. B).
+// EvaluateAndRollback evaluates the configured rollback triggers.
 // It reads objective, on-chain verifiable signals and, when a trigger fires,
-// reverts the effective configuration to the nearest proven-safe ancestor.
+// reverts the effective configuration to the nearest eligible committed ancestor.
 //
 // Commit-then-apply: the ROLLEDBACK version is published to GBC first; only on
 // a durable quorum commit does the pipeline append it to the chain and restore
@@ -572,13 +559,13 @@ func (p *Pipeline) Summary() PipelineSummary {
 // PipelineSummary aggregates pipeline statistics.
 type PipelineSummary struct {
 	EpochsProcessed   int
-	TotalReconfigs    int
+	TotalReconfigs    int // proposed evictions across epochs, including retries
 	TotalSafetyMasked int
 	TotalTrustUpdates int
 }
 
 func (s PipelineSummary) String() string {
-	return fmt.Sprintf("Pipeline: %d epochs, %d reconfigs, %d safety-masked, %d trust updates",
+	return fmt.Sprintf("Pipeline: %d epochs, %d proposed evictions, %d safety-masked, %d trust updates",
 		s.EpochsProcessed, s.TotalReconfigs, s.TotalSafetyMasked, s.TotalTrustUpdates)
 }
 
@@ -605,10 +592,9 @@ func removeAgents(agents []uint64, toRemove []uint64) []uint64 {
 	return result
 }
 
-// publishToGBC publishes an entry via the GBC Node protocol (Propose-Attest-Commit)
-// when distributed nodes are configured, or falls back to local log write.
-// This ensures integration tests can run without full network setup, while
-// production deployments go through the distributed consensus path.
+// publishToGBC waits for a committee commit when nodes are configured.
+// Without committee nodes, local membership and configuration writes
+// require explicit test-mode permission.
 func (p *Pipeline) publishToGBC(entryType gbc.EntryType, payload []byte) error {
 	// If GBC nodes are configured, route through the distributed protocol.
 	if len(p.gbcNodes) > 0 {
@@ -626,8 +612,7 @@ func (p *Pipeline) publishToGBC(entryType gbc.EntryType, payload []byte) error {
 		return fmt.Errorf("gbc: no node accepted proposal (all returned not-proposer)")
 	}
 
-	// A local append is acceptable only for explicitly opted-in test/simulation
-	// mode, and never for safety-critical membership/configuration entries.
+	// Require explicit opt-in for local membership or configuration entries.
 	if (entryType == gbc.EntryMembership || entryType == gbc.EntryConfigVersion) && !p.config.AllowLocalMetadataFallback {
 		return fmt.Errorf("gbc: certified committee quorum unavailable; refusing local %s activation", entryType)
 	}

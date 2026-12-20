@@ -163,11 +163,11 @@ type P2PNetwork struct {
 	senderWindows       map[string]map[uint64]*senderWindow
 	validatorStats      map[string]uint64
 
-	// Phase 7: NodeID → peer.AddrInfo address book (replaces old map[uint64]string)
+	// NodeID → peer.AddrInfo address book
 	addressBook map[uint64]peer.AddrInfo
 	peerIDMap   map[peer.ID]uint64 // reverse: PeerID → NodeID
 
-	// Phase 7: Reconnection & resource tracking
+	// Reconnection & resource tracking
 	reconnectAttempts atomic.Uint64
 	reconnectSuccess  atomic.Uint64
 	totalBytesSent    atomic.Uint64
@@ -250,7 +250,7 @@ func (g loopbackGate) InterceptUpgraded(c network.Conn) (bool, control.Disconnec
 func newP2PNetwork(ctx context.Context, port int, privKey []byte, mode hostMode) (*P2PNetwork, error) {
 	childCtx, cancel := context.WithCancel(ctx)
 
-	// Phase 7: Connection manager for FD control
+	// Connection manager for FD control
 	cmgr, err := connmgr.NewConnManager(
 		connMgrLowWater,
 		connMgrHighWater,
@@ -312,7 +312,7 @@ func newP2PNetwork(ctx context.Context, port int, privKey []byte, mode hostMode)
 		return nil, err
 	}
 
-	// Phase 7: GossipSub with optimized mesh degree D=8 for 1000-node scale
+	// GossipSub mesh parameters
 	ps, err := pubsub.NewGossipSub(childCtx, h,
 		pubsub.WithGossipSubParams(gossipSubParams()),
 		pubsub.WithMaxMessageSize(defaultPubSubMaxMessageSize),
@@ -820,7 +820,7 @@ func (n *P2PNetwork) SendDirect(peerID peer.ID, protocolID string, data []byte) 
 	return err
 }
 
-// --- Phase 7: Address Book with NodeID → PeerID → Multiaddr ---
+// --- Address Book with NodeID → PeerID → Multiaddr ---
 
 // SetNodeAddressBook sets the peer address book using peer.AddrInfo entries.
 // This replaces the old map[uint64]string address book with proper NodeID→PeerID→Multiaddr routing.
@@ -961,7 +961,7 @@ func (n *P2PNetwork) ConnectBootstrapPeers() {
 	}
 }
 
-// --- Phase 7: Connection Monitor with Reconnection ---
+// --- Connection Monitor with Reconnection ---
 
 // StartConnectionMonitor starts a background goroutine that monitors peer connectivity
 // and attempts reconnection with exponential backoff on disconnection.
@@ -1035,7 +1035,7 @@ func (n *P2PNetwork) reconnectWithBackoff(nodeID uint64, info peer.AddrInfo) {
 	}
 }
 
-// --- Phase 7: Resource Metrics ---
+// --- Resource Metrics ---
 
 // GetConnectionStats returns connection-level statistics including FD estimates
 func (n *P2PNetwork) GetConnectionStats() ConnectionStats {
@@ -1109,7 +1109,7 @@ func (n *P2PNetwork) GetNetworkStats() NetworkStats {
 	return stats
 }
 
-// --- Phase 7: Propagation Metrics ---
+// --- Propagation Metrics ---
 
 func newPropagationMetrics(maxStore int) *PropagationMetrics {
 	return &PropagationMetrics{

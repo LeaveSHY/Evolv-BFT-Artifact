@@ -1,25 +1,7 @@
 package adaptive
 
-// ═══════════════════════════════════════════════════════════════════════════════
-// Deployment Reward Model (adaptive/reward.go)
-//
-// Paper Mapping:
-//   - Paper Eq.14 (§III-D): base 4-term reward (tp, latency, vc, safety margin)
-//   - Paper Eq.reward-org (Appendix B): extends with λ₅ (goal bonuses) + λ₆ (role penalties)
-//   - This file: operational deployment extension with ~20 fine-grained signals
-//
-// Relationship to paper:
-//   ThroughputGain       → λ₁ · Σ tp_t^i
-//   LatencyPenalty       → λ₂ · Σ ℓ_t^i (extended with tail + recovery)
-//   ChurnPenalty         → λ₃ · Σ vc_t^i (extended with jitter, adversary score)
-//   SafetyViolationCost  → λ₄ · safety margin (Lyapunov continuous, not discrete δ_s)
-//   RoleRewards map      → λ₅/λ₆ organizational reward (Eq.reward-org)
-//
-// The additional signals (backlog, reject, fairness, participation, discovery,
-// membership gap, AI load, heterogeneity) refine production behavior.  No
-// theorem currently transfers the analytical reference-controller regret
-// bound to this deployed reward model.
-// ═══════════════════════════════════════════════════════════════════════════════
+// WeightedRewardModel computes operational feedback from service, resource
+// and membership signals. PaperReward is a separate four-term diagnostic.
 
 type RewardModel interface {
 	Compute(observation Observation, action Action) RewardSignal
@@ -182,7 +164,7 @@ func absFloat64(v float64) float64 {
 	return v
 }
 
-// PaperRewardWeights holds the 4 coefficients from paper Eq.14.
+// PaperRewardWeights contains the four diagnostic coefficients.
 type PaperRewardWeights struct {
 	Lambda1 float64 // throughput weight
 	Lambda2 float64 // latency weight
@@ -190,7 +172,7 @@ type PaperRewardWeights struct {
 	Lambda4 float64 // safety-margin penalty weight
 }
 
-// DefaultPaperRewardWeights returns the default Eq.14 coefficients.
+// DefaultPaperRewardWeights returns the diagnostic coefficients.
 func DefaultPaperRewardWeights() PaperRewardWeights {
 	return PaperRewardWeights{
 		Lambda1: 1.0 / 1000.0,
@@ -200,26 +182,17 @@ func DefaultPaperRewardWeights() PaperRewardWeights {
 	}
 }
 
-// PaperReward computes the exact 4-term reward from paper Eq.14 (§III-D):
-//
-//	r_t = λ₁·Σ tp_t^i  −  λ₂·Σ ℓ_t^i  −  λ₃·Σ vc_t^i  −  λ₄·Σ max(0, 3f_i+1+δ_s − |Ω_t^i|)
-//
-// Parameters:
-//   - obs: current observation (throughput, latency, churn, validator count)
-//   - deltaS: safety margin parameter (δ_s from Algorithm 5)
-//   - weights: the 4 lambda coefficients
-//
-// This function exists for paper-code term alignment. The production reward
-// model (WeightedRewardModel.Compute) adds deployment signals and is evaluated
-// empirically; term alignment is not an asymptotic-regret proof.
+// PaperReward subtracts weighted 95th-percentile latency, churn and validator
+// shortfalls from weighted throughput. The legacy feedback path logs this
+// value separately from WeightedRewardModel.Compute.
 func PaperReward(obs Observation, deltaS int, weights PaperRewardWeights) float64 {
-	// Term 1: throughput reward (Σ tp_t^i)
+	// Term 1: throughput reward
 	tp := obs.ThroughputTPS * weights.Lambda1
 
-	// Term 2: latency penalty (Σ ℓ_t^i)
+	// Term 2: 95th-percentile latency penalty
 	latency := obs.LatencyP95Ms * weights.Lambda2
 
-	// Term 3: view-change/churn penalty (Σ vc_t^i)
+	// Term 3: churn penalty
 	churn := obs.ChurnRate * weights.Lambda3
 
 	// Term 4: safety-margin violation penalty — sum over instances

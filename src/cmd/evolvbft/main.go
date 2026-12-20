@@ -1099,14 +1099,13 @@ func main() {
 		hydraMgr.Start()
 		defer hydraMgr.Stop()
 	}
-	// Instantiate paper-grade Bayesian trust estimator (§III-D, Eq. 5–6).
-	// W=50 matches the paper's Appendix hyperparameter table.
+	// Estimate trust over a 50-epoch window using the configured timeout.
 	trustEstimator := trust.NewBayesianEstimator(trust.BayesianConfig{
 		WindowSize:   50,
 		MinSamples:   3,
 		MaxLatencyMs: float64(cfg.TimeoutMs),
 		Weights: trust.ClassifierWeights{
-			W: [5]float64{2.0, 3.0, 1.5, 1.0, 0.5}, // calibrated via MARL training
+			W: [5]float64{2.0, 3.0, 1.5, 1.0, 0.5},
 			B: -1.0,
 		},
 	})

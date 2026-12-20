@@ -6,7 +6,7 @@ import (
 )
 
 // EWMAEstimator implements an asymmetric exponentially weighted moving average
-// (EWMA) trust estimation as described in §III-D and Appendix Hyperparams.
+// (EWMA) of per-agent fault estimates.
 //
 // For each agent R_k, the asymmetric EWMA applies:
 //
@@ -27,7 +27,7 @@ type EWMAEstimator struct {
 // Typical α ∈ [0.1, 0.3]: lower α = smoother, higher α = more reactive.
 func NewEWMAEstimator(alpha float64) *EWMAEstimator {
 	if alpha <= 0 || alpha > 1 {
-		alpha = 0.10 // Paper §III-D default: α=0.10 for rising signals
+		alpha = 0.10 // default smoothing factor for rising signals
 	}
 	alphaDown := math.Min(2.5*alpha, 0.35)
 	return &EWMAEstimator{
@@ -39,7 +39,7 @@ func NewEWMAEstimator(alpha float64) *EWMAEstimator {
 
 // Update incorporates a new raw fault signal for the given agent using
 // asymmetric smoothing: base α for rising signals, accelerated α_down for
-// falling signals (Appendix Eq. asymmetric EWMA).
+// falling signals.
 func (e *EWMAEstimator) Update(nodeID uint64, rawFault float64) float64 {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -86,10 +86,8 @@ func (e *EWMAEstimator) AllScores() map[uint64]float64 {
 	return out
 }
 
-// CombinedEstimator fuses BayesianEstimator (sliding-window sigmoid) with
-// EWMAEstimator (exponential smoothing) to produce a robust, recency-aware
-// fault probability. This implements the dual-mechanism trust estimation
-// described in §III-D.
+// CombinedEstimator combines a sliding-window classifier with exponential
+// smoothing to assign a fault score to each agent.
 //
 // Combined fault probability:
 //

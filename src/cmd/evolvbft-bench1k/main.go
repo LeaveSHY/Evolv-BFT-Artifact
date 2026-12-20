@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
 	"time"
@@ -11,15 +10,15 @@ import (
 
 func main() {
 	fmt.Println("═══════════════════════════════════════════════════════════════")
-	fmt.Println("  Evolv-BFT 1000-Node Scale Benchmark")
-	fmt.Println("  Target: >=100k tx/s, <=100ms latency (WAN)")
+	fmt.Println("  Evolv-BFT scale simulation (up to 1,000 replicas)")
+	fmt.Println("  The default batch size was calibrated to about 320 ktx/s at n=1000 with 10 instances.")
 	fmt.Println("═══════════════════════════════════════════════════════════════")
 	fmt.Println()
 
 	numRounds := 500
 
 	// Run 1000-node comparison
-	fmt.Println("[1/3] Running 1000-node system comparison...")
+	fmt.Println("[1/3] Comparing latency models at n=1000...")
 	start := time.Now()
 	results := benchmark.CompareAtScale(numRounds)
 	fmt.Printf("      Completed in %s\n\n", time.Since(start))
@@ -42,8 +41,8 @@ func main() {
 	}
 	fmt.Println()
 
-	// Run VRF committee size sensitivity
-	fmt.Println("[3/3] Running VRF committee size sensitivity...")
+	// Run committee size sensitivity
+	fmt.Println("[3/3] Running committee size sensitivity...")
 	committeeSizes := []int{0, 10, 15, 20, 25, 33, 50}
 	var vrfResults []benchmark.ScaleResult
 	for _, k := range committeeSizes {
@@ -62,42 +61,35 @@ func main() {
 
 	// Summary
 	fmt.Println("═══════════════════════════════════════════════════════════════")
-	fmt.Println("  SUMMARY")
+	fmt.Println("  SIMULATED RATES AND ROUND INTERVALS")
 	fmt.Println("═══════════════════════════════════════════════════════════════")
 	if len(results) > 0 {
 		evolvbft := results[0]
 		fmt.Printf("  Evolv-BFT@1000: %.0f ktx/s | p50=%.1fms p99=%.1fms | reconfig_overhead=%.1f%%\n",
 			evolvbft.ThroughputKtxs, evolvbft.LatencyP50Ms, evolvbft.LatencyP99Ms, evolvbft.ReconfigOverheadPct)
 		fmt.Printf("  Messages:     %s\n", evolvbft.MessageComplexity)
-		fmt.Printf("  BW/node:      %.2f Mbps\n", evolvbft.BandwidthMbpsPerNode)
-
-		if evolvbft.ThroughputKtxs >= 100 {
-			fmt.Println("  ✓ Throughput target MET (>=100k tx/s)")
-		} else {
-			fmt.Printf("  ✗ Throughput target MISSED (%.0f < 100k tx/s)\n", evolvbft.ThroughputKtxs)
-		}
-		if evolvbft.LatencyP99Ms <= 100 {
-			fmt.Println("  ✓ Latency target MET (p99 <=100ms)")
-		} else {
-			fmt.Printf("  ✗ Latency target MISSED (p99=%.1fms > 100ms)\n", evolvbft.LatencyP99Ms)
-		}
+		fmt.Printf("  Compressed payload per instance: %.2f Mbps\n", evolvbft.PayloadMbpsPerInstance)
+		fmt.Printf("  Rounds with reconfiguration: %.1f%%\n", evolvbft.ReconfigRoundsPct)
 	}
 	fmt.Println()
 
 	// Save results
 	allResults := map[string]interface{}{
-		"comparison":      results,
-		"scaling":         scalingResults,
-		"vrf_sensitivity": vrfResults,
-		"config":          benchmark.Default1000NodeConfig(),
-		"rounds":          numRounds,
-		"timestamp":       time.Now().Format(time.RFC3339),
+		"evidence_class":                   "simulation",
+		"calibration":                      "The default 4352 transactions per batch were calibrated to about 320 ktx/s at 1000 replicas and 10 instances.",
+		"interval":                         "Slowest simulated instance per round for Evolv-BFT, including modeled reconfiguration delay.",
+		"reconfig_overhead_pct_definition": "Percentage of total simulated time added by reconfiguration.",
+		"comparison":                       results,
+		"scaling":                          scalingResults,
+		"vrf_sensitivity":                  vrfResults,
+		"config":                           benchmark.Default1000NodeConfig(),
+		"rounds":                           numRounds,
+		"timestamp":                        time.Now().Format(time.RFC3339),
 	}
-	data, _ := json.MarshalIndent(allResults, "", "  ")
 	outPath := "benchmark_1k_results.json"
-	if err := os.WriteFile(outPath, data, 0644); err != nil {
-		fmt.Printf("Warning: failed to save results: %v\n", err)
-	} else {
-		fmt.Printf("  Results saved to %s\n", outPath)
+	if err := benchmark.SaveResults(outPath, allResults); err != nil {
+		fmt.Fprintf(os.Stderr, "Failed to save simulation results: %v\n", err)
+		os.Exit(1)
 	}
+	fmt.Printf("  Results saved to %s\n", outPath)
 }

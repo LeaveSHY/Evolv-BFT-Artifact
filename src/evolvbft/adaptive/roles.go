@@ -2,7 +2,7 @@ package adaptive
 
 import "math"
 
-// --- Byzantine-Aware Role Decomposition (§III-D P5, Appendix OrgSpecs) ---
+// Roles group per-agent policy decisions by responsibility.
 
 // RoleName identifies one of the four per-agent MOISE+ organizational roles.
 // These define RESPONSIBILITIES (what each sub-policy does).
@@ -117,7 +117,7 @@ type RoleConfig struct {
 	GoalWeights map[GoalName]float64
 }
 
-// DefaultRoleConfig returns calibrated defaults matching Appendix Hyperparams.
+// DefaultRoleConfig returns the default role weights and thresholds.
 func DefaultRoleConfig() RoleConfig {
 	return RoleConfig{
 		FaultThresholdHigh: 0.7,

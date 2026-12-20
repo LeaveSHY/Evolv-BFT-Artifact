@@ -34,7 +34,7 @@ type HydraManager struct {
 	AutoTransitionManager *ATM
 	DiscoveryManager      *CDManager
 
-	// Credential verification (§III-D Sybil resistance)
+	// Credential verification
 	CredentialVerifier CredentialVerifier
 
 	// Replica Responsibility tracking
@@ -158,9 +158,9 @@ func (hm *HM) GetHighestKnownConfiguration() *Configuration {
 	return hm.DiscoveryManager.GetParticipatingConfig()
 }
 
-// SubmitJoinRequest submits a join request after credential verification (§III-D).
+// SubmitJoinRequest submits a join request after credential verification.
 func (hm *HM) SubmitJoinRequest(validatorID uint64, pubKey []byte, power uint64) error {
-	// Admission filter: verify CA-issued credential (Algorithm 3, Sybil resistance)
+	// Admission filter: verify CA-issued credential
 	if hm.CredentialVerifier != nil {
 		if err := hm.CredentialVerifier.VerifyCredential(validatorID, pubKey); err != nil {
 			return fmt.Errorf("join rejected: %w", err)

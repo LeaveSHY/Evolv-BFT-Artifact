@@ -120,10 +120,10 @@ func TestE2E_TrustFeaturesFlow(t *testing.T) {
 	}
 	rep.RecordEquivocation(2)
 	rep.RecordViewChangeInit(2)
-	// Snapshot epoch into sliding window for correct Eq.5 feature computation
+	// Snapshot epoch into sliding window for windowed feature computation
 	rep.RecordEventEpoch(2)
 
-	// Get trust features (Eq. 5)
+	// Get trust features
 	honest, ok := rep.TrustFeatureVector(1)
 	if !ok {
 		t.Fatal("expected trust features for honest node")
