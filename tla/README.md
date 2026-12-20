@@ -2,9 +2,9 @@
 
 [🚀 Run](#run-the-checks) · [🔍 Read results](#read-the-results) · [📊 State counts](#correspondence-with-the-supplementary-table) · [🧭 Scope](#model-scope) · [↩ Prototype](../README.md)
 
-Each of the eight TLA+ models isolates a protocol rule or interface from the *Bounded Model Checking* table in the supplementary material. The results cover the configurations listed here. The [Go tests](../README.md#build-and-test) exercise the implementation separately. The models are bounded checks and do not replace the Go runtime checks.
+The eight TLA+ models isolate protocol rules and interfaces from the *Bounded Model Checking* table in the supplementary material. Each result applies to the listed configuration. The [Go tests](../README.md#build-and-test) exercise the implementation.
 
-## 🚀 Run the checks
+## Run the checks
 
 Use Python 3.10+ and Java on your path. The reference run used Python 3.10, Java 22 and TLC 2.19. Download [tla2tools.jar from TLA+ Tools v1.7.4](https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar). The runner checks the file's SHA-256 digest before starting Java.
 
@@ -19,7 +19,7 @@ The first command explores **26,170** distinct states. The full run ends with `3
 
 The runner prints the directory containing a full TLC log per case and a new `results.csv`. Use `--output PATH` to select a new directory. Each row identifies the inputs `models/<module>.tla` and `configs/<case>.cfg` by name and digest.
 
-## 🔍 Read the results
+## Read the results
 
 Start with the `matched` column in [results.csv](results.csv). A value of `True` means the observed outcome matched the expectation in [cases.csv](cases.csv). Some cases deliberately produce a counterexample.
 
@@ -31,7 +31,7 @@ Start with the `matched` column in [results.csv](results.csv). A value of `True`
 
 The model checker exits with 0 on completion, 12 for the expected invariant violations and 13 for the two expected temporal violations. The Python runner returns a nonzero status for a mismatch or timeout. State counts can be blank when an invariant fails in the initial state.
 
-## 📊 Correspondence with the supplementary table
+## Correspondence with the supplementary table
 
 The **States** column gives the largest number of distinct states explored by a positive check for each model.
 
@@ -47,9 +47,9 @@ The **States** column gives the largest number of distinct states explored by a 
 | Data selection and late shares | [DataSelection](models/DataSelection.tla) | 2,014,621 | 2 | 3 | 0 |
 | **Total cases** | | | **13** | **19** | **4** |
 
-## 🧭 Model scope
+## Model scope
 
-The [notation guide](../README.md#notation-and-code) uses $q_e$ for the quorum in configuration $e$. The two models below represent the same four-voter threshold in different ways.
+The [notation guide](../README.md#notation-and-code) uses $q_e$ for the quorum in configuration $e$. Both models below use a quorum of three out of four voters.
 
 | Model | Quorum in the model | Rounds or views |
 | --- | --- | --- |
@@ -61,4 +61,4 @@ The [notation guide](../README.md#notation-and-code) uses $q_e$ for the quorum i
 - **Control.** A single action forms a prepared certificate for one of two values from a quorum. Commit shares are explicit. The two negative controls expose a conflicting higher-round prepared value after a commit.
 - **Data.** The model checks parent coverage with delayed publication, aggregation and one crash. Full reports yield 499,127 distinct states and compact confirmations yield 2,014,621.
 
-The configurations disable deadlock checking. Progress checks use the temporal properties in the corresponding configurations. The control and data models reduce the state space by permuting honest identities.
+The runner or the case configuration disables deadlock checking for each model. Progress checks use the temporal properties in the corresponding configurations. The control and data models reduce the state space by permuting honest identities.

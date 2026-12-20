@@ -1,24 +1,22 @@
 # Evolv-BFT: Securing Multi-Agent Collaboration against Mobile Byzantine Adversaries
 
-[🚀 Run](#run-the-prototype) · [🧭 Notation](#notation-and-code) · [🧪 Tests](#build-and-test) · [🔍 Model checking](#bounded-model-checking) · [📂 Repository](#repository-structure)
+[🚀 Run](#run-the-prototype) · [🧭 Notation](#notation-and-code) · [🧪 Tests](#build-and-test) · [🔍 Model checking](#bounded-model-checking) · [📊 Performance](#performance-tools) · [📂 Repository](#repository-structure)
 
-Evolv-BFT is a self-evolving Byzantine fault-tolerant (BFT) protocol for multi-agent collaboration. This repository includes a **four-node Go demo**, protocol tests and eight TLA+ models.
+Evolv-BFT is a self-evolving Byzantine fault-tolerant (BFT) protocol for multi-agent collaboration. This repository includes a **four-node Go prototype**, protocol tests and **eight TLA+ models**.
 
 - Its **Multi-Pipeline Agreement (MPA)** architecture runs concurrent pipelines under a global order, providing a high-performance foundation and a rich adaptation space for self-evolution.
 - Its **Dynamic Membership Reconfiguration (DMR)** mechanism embeds seamless handover into pipelines to sustain consensus during membership changes.
 - Its **Self-Evolving Adaptation (SEA)** algorithm adjusts runtime settings from authenticated observations, enabling Evolv-BFT to adapt to evolving mobile Byzantine adversaries and dynamic environments.
 
-## 🚀 Run the prototype
+## Run the prototype
 
-Install **Go 1.25+** and **Python 3.10+**. Run this command from the repository root.
+Install **Go 1.25+** and **Python 3.10+**. Run the following command from the repository root. On Windows, use `python` in place of `python3` throughout this guide.
 
 ```sh
 python3 deploy/run_local_cluster.py
 ```
 
-On Windows, use `python deploy/run_local_cluster.py`. The first build may download Go modules. The [runner](deploy/run_local_cluster.py) uses the Python standard library.
-
-The runner starts **four nodes with two pipelines** and fixed membership. It submits transactions and checks the first complete round. The nodes use deterministic test keys and listen only on `127.0.0.1` (ports 8080–8083 and 9000–9003).
+The [runner](deploy/run_local_cluster.py) builds the node and starts **four processes with two pipelines** and fixed membership. It uses deterministic test keys and listens only on `127.0.0.1` (ports 8080–8083 and 9000–9003). The first build may download Go modules.
 
 **Expected output**
 
@@ -26,84 +24,76 @@ The runner starts **four nodes with two pipelines** and fixed membership. It sub
 PASS: 4 nodes agreed on 2 ordered blocks
 ```
 
-Each block must contain a submitted transaction. On each node, the runner matches the ordering record to the executor and application receipts. It then compares the block hashes, receipt digests and matching transaction counts across all four nodes.
+The runner [checks the first complete round](deploy/run_local_cluster.py#L118). Each block must contain at least one submitted transaction. All four nodes must report the same block hashes, executor receipt digests and counts of matching transactions at each rank.
 
-**Inspect the run** in `experiments/results/local_cluster_smoke/local_cluster_smoke_summary.json`.
+**Inspect the run.** Open `experiments/results/local_cluster_smoke/local_cluster_smoke_summary.json`.
 
-| Field | What to look for |
-| --- | --- |
-| `confirmed_round` | Pipeline 0 at rank 2, then pipeline 1 at rank 3. Each entry includes `block_hash`, `receipt_digest` and `transactions`. |
-| `artifacts.node_logs` | One log path per node. Use `error_detail` and `artifacts.stderr` to diagnose a failed run. |
+1. Check `confirmed_round` for pipeline 0 at rank 2 and pipeline 1 at rank 3. Transaction counts can vary between runs.
+2. Use `artifacts.node_logs` to find the run directory. For node 0, compare the `acked` entries in `data/node-0/orderer/state.jsonl` with the `committed` receipts in `data/node-0/executor/receipts.jsonl` and `data/node-0/application/receipts.jsonl`. Match by rank and block hash. The executor receipt links to the application receipt through `application_receipt_digest`.
 
-The runner stops the nodes on exit and returns a nonzero status on failure. Use `--keep` to inspect a successful cluster, `--check-secs 60` for longer connection and confirmation deadlines, or `--base-port 18080 --http-base 19000` if the default ports are busy.
+The runner stops the nodes on exit and returns a nonzero status on failure. Use `--keep` to inspect a successful cluster until you press Ctrl+C. If a run fails, check `error_detail` and `artifacts.stderr`. Use `--check-secs 60` for longer deadlines or `--base-port 18080 --http-base 19000` if the default ports are busy.
 
-## 🧭 Notation and code
+## Notation and code
 
-The code calls a pipeline an `instance` or `lane`. The demo starts at height 1 with two pipelines, so the first two ranks are $2 \times 1 + 0 = 2$ and $2 \times 1 + 1 = 3$.
+The implementation calls a pipeline an `instance` or `lane`. With two pipelines starting at height 1, the first two ranks are $2 \times 1 + 0 = 2$ and $2 \times 1 + 1 = 3$.
 
-| Paper notation | Meaning | Implementation |
+The paper uses $S_t$ for the protocol state at adaptation interval $t$. The links below point to the records and checks for each concept.
+
+| Paper notation | Meaning | Where to look |
 | --- | --- | --- |
 | $K$, $j$, $h$ | Pipeline count, zero-based pipeline index and local block height | [`ExpectedGlobalRank`](src/evolvbft/types/rank_authority.go#L18) takes `localHeight`, `instanceID` and `numInstances` in that order. |
-| $r = Kh + j$ | Global position of a block | The [orderer](src/evolvbft/consensus/hotstuff/orderer.go#L639) checks each block's rank and delivers blocks in order. |
-| $n_e$, $f_e$, $q_e = n_e - f_e$ | Validator count, fault bound and quorum in configuration $e$ | The demo configures four equal-weight validators per pipeline and a fault bound of one. [`NewValidatorSet`](src/evolvbft/types/types.go#L1046) requires more than two thirds of the voting power, giving a quorum of three. |
-| $o_t$, $u_t$ | Observation and raw suggestion at step $t$ | [`Controller.Tick`](src/evolvbft/adaptive/controller.go#L289) passes the candidate through governance and guardrails before the optional [membership checks](src/evolvbft/adaptive/safety.go#L157). |
-| $\nu_t$, $z_t$ | Policy version and scores after exploration | The [additive policy](src/evolvbft/adaptive/additive_policy_v1.go) computes feature contributions. `MapPositiveParameterV1` takes a score after exploration. |
-| $S_t$ | Protocol state at epoch $t$ | The implementation represents it across [`InstalledConfiguration`](src/evolvbft/consensus/reconfig/activation.go#L468), the [global orderer](src/evolvbft/consensus/hotstuff/orderer.go#L639) and adaptive records such as [`Observation`](src/evolvbft/adaptive/types.go#L32). |
-| $\widetilde a_t$, $a_t$ | Policy suggestion and governed action | [`Controller.Tick`](src/evolvbft/adaptive/controller.go#L289) applies governance, guardrails and the [safety filter](src/evolvbft/adaptive/safety.go#L157) before an action is applied. |
-| $\kappa_t$, $\mathcal V_t$, $\mathcal L_t$ | Configuration, validator set and authorized leaders | [`InstalledConfiguration`](src/evolvbft/consensus/reconfig/activation.go#L468) and the [activation coordinator](src/evolvbft/consensus/reconfig/coordinator.go) carry configuration evidence and membership transitions. |
-| $H_t$, $R_t$ | Ordered prefix and durable execution feedback | The [global orderer](src/evolvbft/consensus/hotstuff/orderer.go#L639) emits ordered blocks, while [effect receipts](src/evolvbft/adaptive/effects_v1.go#L75) record applied adaptation effects. |
+| $r = Kh + j$ | Global rank | [`SubmitCommitted`](src/evolvbft/consensus/hotstuff/orderer.go#L560) checks rank coordinates. [`NextDelivery`](src/evolvbft/consensus/hotstuff/orderer.go#L639) delivers blocks in rank order. |
+| $n_e$, $f_e$, $q_e = n_e - f_e$ | Validator count, fault bound and quorum in configuration $e$ | The demo uses four equal-weight validators and a fault bound of one. [`NewValidatorSet`](src/evolvbft/types/types.go#L1046) requires more than two thirds of the voting power, giving three votes here. |
+| $\kappa_t$, $\mathcal V_t$, $\mathcal L_t$ | Configuration, validators and authorized primaries at interval $t$ | [`InstalledConfiguration`](src/evolvbft/consensus/reconfig/activation.go#L468) records the membership. The [consensus engine](src/evolvbft/consensus/hotstuff/engine.go#L3589) resolves eligible primaries. |
+| $H_t$, $R_t$ | Executed prefix and receipts | [`InspectOwnPrefix`](src/evolvbft/consensus/hotstuff/own_prefix.go#L45) checks [executor](src/evolvbft/consensus/hotstuff/executor_store.go#L391) and [application](src/evolvbft/consensus/hotstuff/executor_store.go#L110) receipts against ordered positions. |
+| $Q_t$ | Requests and outstanding service obligations | The [transaction queue](src/evolvbft/consensus/mempool/mempool.go#L44) holds pending inputs. [Batch results](src/evolvbft/consensus/hotstuff/batch_completion.go#L97) record request identities and outcomes. |
+| $\nu_t$, $z_t$ | Policy version and scores after exploration | [`Explain`](src/evolvbft/adaptive/additive_policy_v1.go#L82) computes feature contributions and the base score. [`MapPositiveParameterV1`](src/evolvbft/adaptive/additive_policy_v1.go#L188) takes a score after exploration. |
+| $o_t$, $u_t$, $a$ | Observation, raw suggestion and governed action | [`Controller.Tick`](src/evolvbft/adaptive/controller.go#L289) applies governance and guardrails, then runs [membership checks](src/evolvbft/adaptive/safety.go#L157) when configured. The [effects journal](src/evolvbft/adaptive/effects_v1.go#L280) records the raw and checked actions separately. |
 
-## 🧪 Build and test
+## Build and test
 
-To build the node separately and run the short Go test suite, start at the repository root.
+Run these commands from the repository root to build the node separately and run the short Go test suite.
 
 ```sh
-cd src
-go build -o ../build/ ./cmd/evolvbft
-go test ./... -short -count=1
+go -C src build -o ../build/ ./cmd/evolvbft
+go -C src test ./... -short -count=1
 ```
 
 ### Focused checks
 
-- [MPA rejects invalid rank coordinates](src/evolvbft/types/rank_authority_test.go#L8)
-- [DMR keeps voting disabled during recovery](src/evolvbft/consensus/reconfig/coordinator_test.go#L795)
-- [SEA replays a policy score and its feature contributions](src/evolvbft/adaptive/additive_policy_v1_test.go#L19)
-- [Trust estimates cannot lower the certified fault budget](src/evolvbft/adaptive/safety_hardening_test.go#L9)
+The local demo keeps membership fixed. Run the following tests individually to inspect ordering, recovery and adaptation.
 
-Run the corresponding commands from `src/`.
+- **MPA** rejects [invalid rank coordinates](src/evolvbft/types/rank_authority_test.go#L8).
+- **DMR** keeps [voting disabled during recovery](src/evolvbft/consensus/reconfig/coordinator_test.go#L795).
+- **SEA** replays [a policy score and its feature contributions](src/evolvbft/adaptive/additive_policy_v1_test.go#L19) and checks that [trust estimates cannot lower the certified fault bound](src/evolvbft/adaptive/safety_hardening_test.go#L9).
 
 ```sh
-go test ./evolvbft/types -run '^TestGlobalRankAuthorityValidatesBijectionAndBounds$' -count=1
-go test ./evolvbft/consensus/reconfig -run '^TestCertifiedActivationCoordinatorRecoveryCompletionKeepsReleaseFenced$' -count=1
-go test ./evolvbft/adaptive -run '^TestAdditiveV1PaperExampleAndExactReplay$' -count=1
-go test ./evolvbft/adaptive -run '^TestTrustEstimateCannotLowerCertifiedFaultBudget$' -count=1
+go -C src test ./evolvbft/types -run '^TestGlobalRankAuthorityValidatesBijectionAndBounds$' -count=1
+go -C src test ./evolvbft/consensus/reconfig -run '^TestCertifiedActivationCoordinatorRecoveryCompletionKeepsReleaseFenced$' -count=1
+go -C src test ./evolvbft/adaptive -run '^TestAdditiveV1PaperExampleAndExactReplay$' -count=1
+go -C src test ./evolvbft/adaptive -run '^TestTrustEstimateCannotLowerCertifiedFaultBudget$' -count=1
 ```
 
-### 📈 Interpreting performance results
+## Bounded model checking
 
-| Tool | Inputs and output |
-| --- | --- |
-| [Scale simulator](src/evolvbft/benchmark/scale_1k_bench.go) | Reports modeled throughput from explicit batch and latency inputs. The default case uses 4,352 transactions, 1,000 replicas and ten pipelines. It does not start a 1,000-replica network. |
-| [Control-plane test](src/evolvbft/integration/e2e_1000node_throughput_test.go) | Measures in-process control-plane timing for 1,000 identities. It reports projections from one documented batch and either a fixed 26 ms model budget or the measured median local epoch time. |
-
-### Evidence map
-
-- 🚀 **Local run** starts four processes on loopback and checks ordered blocks, execution receipts and application receipts.
-- 🧪 **Go tests** exercise protocol components, recovery paths and safety checks in process.
-- 🔍 **TLA+ checks** explore the eight bounded models and classify each case as positive, negative or witness.
-- 📈 **Performance tools** report model outputs or local control-plane projections. Their output is separate from a distributed 1,000-node network measurement.
-
-## 🔍 Bounded model checking
-
-The [eight TLA+ models](tla/) correspond to the bounded checks in the supplementary material. Install Java and download [TLA+ Tools v1.7.4](https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar). From the repository root, replace the example path with the path to the downloaded file.
+The [eight TLA+ models](tla/models/) cover the bounded checks in the supplementary material. Install Java and download [TLA+ Tools v1.7.4](https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar). Replace the example path with the downloaded file.
 
 ```sh
 python3 tla/check.py --jar /path/to/tla2tools.jar
 ```
 
-The final line should read `36/36 cases matched their expected outcomes.` The [reference results](tla/results.csv) include 13 positive checks, 19 negative controls and 4 reachability witnesses. See the [model guide](tla/README.md#read-the-results) for the expected counterexamples and [model bounds](tla/README.md#model-scope).
+The last line should read `36/36 cases matched their expected outcomes.` The [reference results](tla/results.csv) cover **13 positive checks, 19 negative controls and 4 reachability witnesses**. The [model guide](tla/README.md#read-the-results) explains the expected counterexamples and [bounds](tla/README.md#model-scope).
 
-## 📂 Repository structure
+## Performance tools
+
+The following tools estimate throughput for 1,000 logical identities. The scale simulator uses a latency model. The control-plane test times local operations in a single process.
+
+| Tool | How to interpret the output |
+| --- | --- |
+| [Scale simulator](src/evolvbft/benchmark/scale_1k_bench.go#L28) | The default model credits one batch per pipeline per round. The batch size of 4,352 transactions was calibrated to the paper's reported rate of about 320,000 transactions per second with ten pipelines. |
+| [Control-plane test](src/evolvbft/integration/e2e_1000node_throughput_test.go) | The test generates events for 50 epochs. Both rates assume 8,192 transactions per batch. The model divides by a fixed 26 ms interval. The local projection divides by the median epoch time (`epoch_p50_ms`). |
+
+## Repository structure
 
 | Path | Contents |
 | --- | --- |

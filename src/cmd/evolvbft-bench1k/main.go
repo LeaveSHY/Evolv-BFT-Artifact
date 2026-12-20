@@ -11,7 +11,7 @@ import (
 func main() {
 	fmt.Println("═══════════════════════════════════════════════════════════════")
 	fmt.Println("  Evolv-BFT scale model (up to 1,000 logical replicas)")
-	fmt.Println("  The default workload uses 4,352 transactions per batch across 10 instances.")
+	fmt.Println("  Default calibration target: 320,000 tx/s with 4,352 transactions per instance and 10 instances.")
 	fmt.Println("═══════════════════════════════════════════════════════════════")
 	fmt.Println()
 
@@ -76,7 +76,8 @@ func main() {
 	// Save results
 	allResults := map[string]interface{}{
 		"evidence_class":                   "simulation",
-		"workload":                         "4,352 transactions per batch across 10 modeled instances and up to 1,000 logical replicas.",
+		"workload":                         "One batch of 4,352 transactions per instance per round for Evolv-BFT.",
+		"calibration":                      "The default batch size was calibrated to the reported rate of about 320,000 tx/s at 1,000 logical replicas and 10 instances.",
 		"interval":                         "Slowest modeled instance per round for Evolv-BFT, including modeled reconfiguration delay.",
 		"reconfig_overhead_pct_definition": "Percentage of total modeled time added by reconfiguration.",
 		"comparison":                       results,

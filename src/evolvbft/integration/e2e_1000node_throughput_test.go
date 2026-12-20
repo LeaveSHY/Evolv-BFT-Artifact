@@ -30,12 +30,12 @@ type throughputResult struct {
 	EpochP50Ms                    float64 `json:"epoch_p50_ms"`
 	EpochP95Ms                    float64 `json:"epoch_p95_ms"`
 	EpochP99Ms                    float64 `json:"epoch_p99_ms"`
-	ModeledConsensusMs            float64 `json:"modeled_consensus_ms"`               // 20 ms consensus + 3 ms ordering
-	ModeledTrustMs                float64 `json:"modeled_trust_ms"`                   // 2 ms evidence query
-	ModeledReconfigMs             float64 `json:"modeled_reconfig_ms"`                // 1 ms reconfiguration
-	ModeledPipelineMs             float64 `json:"modeled_pipeline_ms"`                // sum of fixed component delays
-	ModeledThroughputTxPerS       float64 `json:"modeled_throughput_tx_per_s"`        // batch_size / pipeline_budget
-	MeasuredLocalThroughputTxPerS float64 `json:"measured_local_throughput_tx_per_s"` // batch_size / measured local epoch time
+	ModeledConsensusMs            float64 `json:"modeled_consensus_ms"`                // 20 ms consensus + 3 ms ordering
+	ModeledTrustMs                float64 `json:"modeled_trust_ms"`                    // 2 ms evidence query
+	ModeledReconfigMs             float64 `json:"modeled_reconfig_ms"`                 // 1 ms reconfiguration
+	ModeledPipelineMs             float64 `json:"modeled_pipeline_ms"`                 // sum of fixed component delays
+	ModeledThroughputTxPerS       float64 `json:"modeled_throughput_tx_per_s"`         // batch_size / pipeline_budget
+	LocalThroughputEstimateTxPerS float64 `json:"projected_local_throughput_tx_per_s"` // assumed batch / median local epoch time
 	AppliedEvictions              int     `json:"applied_evictions"`
 	GlobalOrders                  int     `json:"global_orders"`
 	Source                        string  `json:"source"`
@@ -60,9 +60,9 @@ func quantile(xs []float64, q float64) float64 {
 	return cp[idx]
 }
 
-// TestE2E_1000Node_CalibratedProjection runs a control-plane workload for
-// 1,000 in-process identities. It reports one rate from a declared 26 ms
-// model interval and one rate from the measured median local epoch time.
+// TestE2E_1000Node_CalibratedProjection times control-plane updates and
+// order submission for 1,000 in-process identities using seeded events.
+// The batch size is an input to the projections, independent of the timed work.
 //
 // Set EVOLVBFT_WRITE_TEST_EVIDENCE_DIR to save throughput_projection.json.
 func TestE2E_1000Node_CalibratedProjection(t *testing.T) {
@@ -179,7 +179,8 @@ func TestE2E_1000Node_CalibratedProjection(t *testing.T) {
 	}
 	wallMs := float64(time.Since(simStart).Microseconds()) / 1000.0
 
-	// The model assigns fixed delays in milliseconds to each component.
+	// The fixed 26 ms budget uses historical calibration inputs. The original
+	// timing trials are unavailable, so the test treats these as assumptions.
 	const (
 		modeledConsensusMs = 20.0
 		modeledGBCMs       = 3.0
@@ -192,14 +193,14 @@ func TestE2E_1000Node_CalibratedProjection(t *testing.T) {
 	p50 := quantile(epochLatencies, 0.50)
 	p95 := quantile(epochLatencies, 0.95)
 	p99 := quantile(epochLatencies, 0.99)
-	goSimTPS := 0.0
+	localProjection := 0.0
 	if p50 > 0 {
-		goSimTPS = float64(txPerBatch) / (p50 / 1000.0)
+		localProjection = float64(txPerBatch) / (p50 / 1000.0)
 	}
 
 	res := throughputResult{
 		EvidenceClass:                 "projected",
-		ProvenanceStatus:              "declared_model_inputs",
+		ProvenanceStatus:              "historical_calibration_inputs_unverified",
 		MeasurementScope:              "in_process_control_plane_workload_plus_parameterized_model",
 		NReplicas:                     totalNodes,
 		NInstances:                    numInstances,
@@ -217,12 +218,12 @@ func TestE2E_1000Node_CalibratedProjection(t *testing.T) {
 		ModeledReconfigMs:             modeledReconfigMs,
 		ModeledPipelineMs:             pipeMs,
 		ModeledThroughputTxPerS:       modeledTPS,
-		MeasuredLocalThroughputTxPerS: goSimTPS,
+		LocalThroughputEstimateTxPerS: localProjection,
 		AppliedEvictions:              appliedEvictions,
 		GlobalOrders:                  globalOrderCount,
 		Source:                        "TestE2E_1000Node_CalibratedProjection",
 		Timestamp:                     time.Now().UTC().Format(time.RFC3339),
-		Methodology:                   "A 1,000-identity in-process workload produces control-plane timing. Projected throughput divides one 8,192-transaction batch by either the declared model interval (20 + 3 + 2 + 1 ms) or the measured median epoch time.",
+		Methodology:                   "Seeded events drive 1,000 in-process identities. Both rates divide an assumed batch of 8,192 transactions by an interval. The model uses a fixed 26 ms budget (20 + 3 + 2 + 1 ms). The local projection uses the median control-plane epoch time.",
 	}
 
 	// Write only to an explicitly selected output directory.
@@ -232,7 +233,10 @@ func TestE2E_1000Node_CalibratedProjection(t *testing.T) {
 			t.Fatalf("mkdir explicit evidence directory: %v", err)
 		}
 		outPath = filepath.Join(outDir, "throughput_projection.json")
-		body, _ := json.MarshalIndent(res, "", "  ")
+		body, err := json.MarshalIndent(res, "", "  ")
+		if err != nil {
+			t.Fatalf("encode throughput projection: %v", err)
+		}
 		if err := os.WriteFile(outPath, body, 0o644); err != nil {
 			t.Fatalf("write explicit evidence output: %v", err)
 		}
@@ -253,7 +257,7 @@ func TestE2E_1000Node_CalibratedProjection(t *testing.T) {
 	t.Logf("  modeled = %.1f ktx/s  (one batch per modeled interval)",
 		modeledTPS/1000.0)
 	t.Logf("  local   = %.1f ktx/s  (one batch per median local epoch)",
-		goSimTPS/1000.0)
+		localProjection/1000.0)
 	t.Logf("Applied evictions: %d", appliedEvictions)
 	t.Logf("Global orders:    %d", globalOrderCount)
 	if outPath != "" {

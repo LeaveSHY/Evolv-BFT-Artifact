@@ -166,7 +166,7 @@ func TestG1AOrdererSubmitCommitIsNotProductionReachable(t *testing.T) {
 			return walkErr
 		}
 		if entry.IsDir() {
-			if entry.Name() == ".git" || strings.HasPrefix(entry.Name(), ".codex") || entry.Name() == "vendor" {
+			if entry.Name() == ".git" || entry.Name() == "vendor" {
 				return filepath.SkipDir
 			}
 			return nil

@@ -21,7 +21,8 @@ type ScaleConfig struct {
 }
 
 // Default1000NodeConfig models ten instances of 100 replicas, each with
-// 25 voters. The default workload contains 4,352 transactions per batch.
+// 25 voters. The 4,352-transaction batch was calibrated to the reported
+// rate of about 320,000 transactions per second in this configuration.
 // Each modeled round credits one batch per instance and takes the slowest
 // instance's time plus any added delay.
 func Default1000NodeConfig() ScaleConfig {
