@@ -1,6 +1,6 @@
 # Evolv-BFT: Securing Multi-Agent Collaboration against Mobile Byzantine Adversaries
 
-[📄 Results](#results-reported-in-the-paper) · [🚀 Run](#run-the-prototype) · [🧭 Notation](#notation-and-code) · [🧪 Tests](#build-and-test) · [🔍 Model checking](#bounded-model-checking) · [📊 Performance tools](#performance-tools) · [📂 Repository](#repository-structure)
+[📄 Results](#results-reported-in-the-paper) · [🚀 Run](#run-the-prototype) · [🧭 Notation](#notation-and-code) · [🧪 Tests](#build-and-test) · [🔍 Model checking](#bounded-model-checking) · [📊 Local tools](#local-performance-tools) · [📂 Repository](#repository-structure)
 
 Evolv-BFT is a self-evolving Byzantine fault-tolerant (BFT) protocol for multi-agent collaboration. This repository provides the Go consensus prototype, [protocol tests](#build-and-test) and [eight bounded TLA+ models](tla/README.md).
 
@@ -16,7 +16,7 @@ Evolv-BFT is a self-evolving Byzantine fault-tolerant (BFT) protocol for multi-a
 >
 > On V2X-Sim, an autonomous-driving multi-agent collaboration platform, our Evolv-BFT-based Proactive Defense (EPD) framework restores performance (`mAP@0.5`) from 2.3% to the benign ceiling of 82.4%.
 
-The wide-area benchmark reached **318.1 ktx/s** (about **320,000 transactions per second**) with 1,000 validators and ten pipelines. A separate trial tested **33% membership replacement** with 100 validators and four pipelines.
+The paper reports the throughput of **1,000 validators and ten pipelines** to two significant figures. The **33% membership replacement** experiment used **100 validators and four pipelines**.
 
 ## Run the prototype
 
@@ -94,14 +94,14 @@ python3 tla/check.py --jar /path/to/tla2tools.jar
 
 The last line should read `36/36 cases matched their expected outcomes.` The [reference results](tla/results.csv) cover **13 positive checks, 19 negative controls and 4 reachability witnesses**. The [model guide](tla/README.md#read-the-results) explains the expected counterexamples and [bounds](tla/README.md#model-scope).
 
-## Performance tools
+## Local performance tools
 
-The following tools estimate throughput for 1,000 logical identities. The scale simulator uses a latency model. The control-plane test times local operations in a single process.
+These optional tools run on one machine. They compute estimates from simulated delays or local timings. Neither tool runs the [Amazon EC2 benchmark](#results-reported-in-the-paper).
 
-| Tool | How to interpret the output |
+| Tool | What it does |
 | --- | --- |
-| [Scale simulator](src/evolvbft/benchmark/scale_1k_bench.go#L28) | The default model credits one batch per pipeline per round. The batch size of 4,352 transactions was calibrated to the paper's reported rate of about 320,000 transactions per second with ten pipelines. |
-| [Control-plane test](src/evolvbft/integration/e2e_1000node_throughput_test.go) | The test generates events for 50 epochs. Both rates assume 8,192 transactions per batch. The model divides by a fixed 26 ms interval. The local projection divides by the median epoch time (`epoch_p50_ms`). |
+| [Scale simulator](src/evolvbft/benchmark/scale_1k_bench.go#L28) | Simulates ten pipelines with 100 logical replicas each. The slowest pipeline and any reconfiguration delay determine the round time. The default batch size of 4,352 transactions per pipeline was calibrated to the paper's reported throughput. |
+| [Control-plane test](src/evolvbft/integration/e2e_1000node_throughput_test.go#L68) | Times 50 epochs of control-plane operations in one process. It projects throughput by dividing 8,192 transactions by either a fixed 26 ms interval or the median local epoch time. |
 
 ## Repository structure
 
